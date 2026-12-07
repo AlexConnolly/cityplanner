@@ -909,7 +909,7 @@ export function computeRuns(world: World, plan: Plan, roads: LinkGraph, rails: L
         hop = { route: null, path, cum, time: cum[1] / (v * 0.7) + 2 };
       } else if (a.pos && b.pos) {
         const r = route(graph, a.pos, b.pos, (l) => line.mode !== 'bus' || l.kind === 'road' || l.kind === 'highway');
-        if (r) hop = { route: r, path: null, cum: null, time: routeLen(r) / (v * (vt === 'bus' ? 0.75 : 0.85)) };
+        if (r) hop = { route: r, path: null, cum: null, time: routeTime(r, v) / (vt === 'bus' ? 0.75 : 0.85) };
       }
       if (!isFinite(hop.time)) { run.ok = false; run.problem = `cannot reach ${stopName(plan, b.stop)}`; }
       run.hops.push(hop);
@@ -960,13 +960,14 @@ function posOnEdge(e: NetEdge, s: number) {
   return { x: q.x, y: q.y };
 }
 
-function routeLen(r: Route) {
-  let L = 0;
+/** Free-flow minutes for a vehicle of top speed v (highways let road vehicles go faster, as in moveOnLink). */
+function routeTime(r: Route, v: number) {
+  let t = 0;
   r.links.forEach((l, i) => {
     const a = i === 0 ? r.startP : 0, b = i === r.links.length - 1 ? r.endP : l.len;
-    L += Math.max(0, b - a);
+    t += Math.max(0, b - a) / (v * (l.vmax / SPEED_ROAD_REF(l)));
   });
-  return L;
+  return t;
 }
 
 function planeSpeed(s: number, L: number) {

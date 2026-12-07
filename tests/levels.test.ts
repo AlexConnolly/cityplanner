@@ -43,6 +43,16 @@ describe.each(LEVELS.filter((l) => !only || only.includes(l.id)).map((l) => [l.i
     const st = sim.stats();
     const mins = Math.round(Math.max(0, ...sim.people.filter((p) => p.state === 'home').map((p) => p.arrived)));
     console.log(`L${def.id} ${def.name}: ok=${r.success} ${r.onTime}/${r.total} cost=${r.cost} (3*<=${def.star3} 2*<=${def.star2} bud ${def.budget}) stars=${r.stars} trip=${st.avgTrip.toFixed(1)} last=${mins} walk=${r.byMode.walk} car=${r.byMode.car} pt=${r.byMode.transit} co2=${Math.round(r.co2)} trees=${r.trees} ${r.failReasons.join('; ')}`);
+    if (env.DEBUG && r.failReasons.length) {
+      const late = new Map<string, number>();
+      for (const p of sim.people) {
+        if (p.state === 'home' && p.arrived <= 90) continue;
+        const k = `${p.mode}/${p.state} home#${p.home.id}@${p.home.x},${p.home.y} office#${p.office.id} car=${p.hasCar} legs=${p.legs.map((l) => l.k).join('>')}`;
+        late.set(k, (late.get(k) ?? 0) + 1);
+      }
+      console.log([...late].map(([k, n]) => `${n}x ${k}`).join(' || '));
+      console.log('runs', sim.runs.map((r) => `${r.line.id} ok=${r.ok} ${r.problem} cycle=${r.cycle.toFixed(1)} hw=${r.headway.toFixed(1)}`).join(' | '));
+    }
     expect(r.failReasons).toEqual([]);
     expect(r.stars).toBeGreaterThanOrEqual(2);
     expect(levelCost(world, plan)).toBeLessThanOrEqual(def.budget);
