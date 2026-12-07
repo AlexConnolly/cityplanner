@@ -1,0 +1,108 @@
+import { describe, it, expect } from 'vitest';
+import { Plan } from '../src/sim/plan';
+import { Sim } from '../src/sim/sim';
+import { makeWorld, office, house, draw, stop, line } from './helpers';
+
+const grass = (w: number, h: number) => Array.from({ length: h }, () => '.'.repeat(w));
+function townWorld() {
+  const w = makeWorld(grass(56, 14));
+  office(w, 2, 4, 40);
+  for (let i = 0; i < 8; i++) house(w, 48 + (i % 4) * 2, 5 + Math.floor(i / 4) * 3, 5);
+  return w;
+}
+const cfg = (carShare: number) => ({ carShare, weather: 'clear' as const, seed: 3, departSpread: 10 });
+
+describe('sim', () => {
+  it('workers walking 47 tiles are late', () => {
+    const w = townWorld();
+    const s = new Sim(w, new Plan(), cfg(1));
+    const st = s.runToEnd();
+    expect(st.byMode.walk).toBe(40);
+    expect(s.onTime()).toBeLessThan(40);
+  });
+  it('a road lets car owners drive home on time', () => {
+    const w = townWorld();
+    const plan = new Plan();
+    draw(w, plan, 'road', [[3, 7], [55, 7]]);
+    const s = new Sim(w, plan, cfg(1));
+    const st = s.runToEnd();
+    expect(st.byMode.car).toBe(40);
+    expect(s.onTime()).toBe(40);
+  });
+  it('a bus line carries people without cars', () => {
+    const w = townWorld();
+    const plan = new Plan();
+    draw(w, plan, 'road', [[3, 7], [53, 7]]);
+    const a = stop(w, plan, 'bus', 4, 7);
+    const b = stop(w, plan, 'bus', 50, 7);
+    line(plan, 'bus', [a.id, b.id], 3);
+    const s = new Sim(w, plan, cfg(0));
+    const st = s.runToEnd();
+    expect(st.byMode.transit).toBeGreaterThan(30);
+    expect(s.onTime()).toBe(40);
+  });
+  it('a train line carries people', () => {
+    const w = townWorld();
+    const plan = new Plan();
+    draw(w, plan, 'rail', [[3, 11], [53, 11]]);
+    const a = stop(w, plan, 'station', 5, 11);
+    const b = stop(w, plan, 'station', 49, 11);
+    line(plan, 'train', [a.id, b.id], 1);
+    const s = new Sim(w, plan, cfg(0));
+    const st = s.runToEnd();
+    expect(st.byMode.transit).toBeGreaterThan(30);
+    expect(s.onTime()).toBe(40);
+  });
+  it('ferries cross water that blocks walking', () => {
+    const rows = grass(40, 14).map((r) => r.slice(0, 15) + '~~~~~~~~~~' + r.slice(25));
+    const w = makeWorld(rows);
+    office(w, 2, 4, 20);
+    for (let i = 0; i < 4; i++) house(w, 30 + i * 2, 4, 5);
+    const plan = new Plan();
+    const none = new Sim(w, plan, cfg(0));
+    expect(none.unreachable().length).toBe(20);
+    const a = stop(w, plan, 'pier', 14.5, 6.5);
+    const b = stop(w, plan, 'pier', 25.5, 6.5);
+    line(plan, 'ferry', [a.id, b.id], 2);
+    const s = new Sim(w, plan, cfg(0));
+    expect(s.unreachable().length).toBe(0);
+    s.runToEnd();
+    expect(s.onTime()).toBe(20);
+  });
+  it('a closed island is unreachable', () => {
+    const rows = grass(40, 14).map((r) => r.slice(0, 15) + '~~~~~~~~~~' + r.slice(25));
+    const w = makeWorld(rows);
+    office(w, 2, 4, 10);
+    house(w, 30, 4, 10);
+    const s = new Sim(w, new Plan(), cfg(1));
+    expect(s.unreachable().length).toBe(10);
+  });
+  it('a pedestrian on the road stops the traffic', () => {
+    const run = (block: boolean) => {
+      const w = makeWorld(grass(40, 12));
+      office(w, 2, 2, 10);
+      for (let i = 0; i < 2; i++) house(w, 34 + i * 2, 3, 5);
+      const plan = new Plan();
+      draw(w, plan, 'road', [[3, 4.6], [37, 4.6]]);
+      const s = new Sim(w, plan, { carShare: 1, weather: 'clear', seed: 1, departSpread: 1 });
+      const e = [...plan.net.edges.values()][0];
+      if (block) (s as any).addBlocker(e.id, e.len / 2, 1);
+      while (s.t < 25 && !s.done) s.tick();
+      return s.people.filter((p) => p.state === 'home').length;
+    };
+    expect(run(false)).toBe(10);
+    expect(run(true)).toBe(0);
+  });
+  it('walkers crossing a road register on it', () => {
+    const w = makeWorld(grass(30, 20));
+    office(w, 10, 2, 20);
+    for (let i = 0; i < 4; i++) house(w, 8 + i * 2, 15, 5);
+    const plan = new Plan();
+    draw(w, plan, 'road', [[1, 9], [28, 9]]);
+    const s = new Sim(w, plan, { carShare: 0, weather: 'clear', seed: 1, departSpread: 2 });
+    let seen = 0;
+    while (!s.done) { s.tick(); if (s.blockers.size && [...s.blockers.values()].some((l) => l.length)) seen++; }
+    expect(seen).toBeGreaterThan(10);
+    expect(s.onTime()).toBe(20);
+  });
+});

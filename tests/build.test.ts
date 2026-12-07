@@ -1,0 +1,94 @@
+import { describe, it, expect } from 'vitest';
+import { World } from '../src/sim/world';
+import { Plan } from '../src/sim/plan';
+import { parseMap } from '../src/sim/mapparse';
+import { planLine, commitLine, eraseAt, BuildRules } from '../src/sim/build';
+import { LineKind } from '../src/sim/types';
+
+function setup(rows?: string[]) {
+  const m = parseMap(rows ?? Array.from({ length: 20 }, () => '.'.repeat(30)));
+  const w = new World(m.W, m.H, m.tiles, 1);
+  return { w, plan: new Plan(), rules: { tunnels: false, zones: [] } as BuildRules };
+}
+function draw(s: ReturnType<typeof setup>, kind: LineKind, pts: [number, number][], raised = false) {
+  const bp = planLine(s.w, s.plan, s.rules, kind, raised, pts.map(([x, y]) => ({ x, y })));
+  if (bp.valid) commitLine(s.plan, bp);
+  return bp;
+}
+
+describe('build', () => {
+  it('draws a straight road', () => {
+    const s = setup();
+    const bp = draw(s, 'road', [[2, 5], [12, 5]]);
+    expect(bp.valid).toBe(true);
+    expect(s.plan.net.edges.size).toBe(1);
+    expect(bp.cost).toBeCloseTo(8000, -2);
+  });
+  it('creates a junction where two ground roads cross', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [12, 5]]);
+    const bp = draw(s, 'road', [[7, 1], [7, 10]]);
+    expect(bp.valid).toBe(true);
+    expect(s.plan.net.edges.size).toBe(4);
+    const deg = [...s.plan.net.nodes.keys()].map((id) => s.plan.net.degree(id));
+    expect(deg).toContain(4);
+  });
+  it('raised road flies over a ground road without a junction', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 8], [20, 8]]);
+    const bp = draw(s, 'road', [[11, 1], [11, 16]], true);
+    expect(bp.valid).toBe(true);
+    expect(bp.crossings[0].type).toBe('flyover');
+    expect(s.plan.net.edges.size).toBe(2);
+    expect(Math.max(...bp.pts.map((p) => p.h))).toBeGreaterThan(0.7);
+  });
+  it('rejects rail crossing a road at grade', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [12, 5]]);
+    const bp = draw(s, 'rail', [[7, 1], [7, 10]]);
+    expect(bp.valid).toBe(false);
+  });
+  it('bridges water automatically and charges more', () => {
+    const rows = Array.from({ length: 20 }, () => '..........~~~~~...............');
+    const s = setup(rows);
+    const bp = draw(s, 'road', [[3, 5], [22, 5]]);
+    expect(bp.valid).toBe(true);
+    expect(Math.max(...bp.pts.map((p) => p.h))).toBeGreaterThan(0.2);
+    expect(bp.cost).toBeGreaterThan(19 * 800);
+  });
+  it('rejects ground roads through mountains without tunnels', () => {
+    const rows = Array.from({ length: 20 }, () => '..........^^^^^...............');
+    const s = setup(rows);
+    expect(draw(s, 'road', [[3, 5], [22, 5]]).valid).toBe(false);
+    s.rules.tunnels = true;
+    const bp = draw(s, 'road', [[3, 5], [22, 5]]);
+    expect(bp.valid).toBe(true);
+    expect(bp.tunnel.some(Boolean)).toBe(true);
+  });
+  it('snaps a new road onto an existing road making a T junction', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [12, 5]]);
+    const bp = draw(s, 'road', [[7, 12], [7.2, 5.3]]);
+    expect(bp.valid).toBe(true);
+    expect(s.plan.net.edges.size).toBe(3);
+  });
+  it('erases the middle of a road and refunds it', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [20, 5]]);
+    const refund = eraseAt(s.w, s.plan, 11, 5, 0.6);
+    expect(refund).toBeGreaterThan(800);
+    expect(s.plan.net.edges.size).toBe(2);
+  });
+  it('erasing everything leaves an empty network', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [6, 5]]);
+    eraseAt(s.w, s.plan, 4, 5, 3);
+    expect(s.plan.net.edges.size).toBe(0);
+    expect(s.plan.net.nodes.size).toBe(0);
+  });
+  it('rejects roads through buildings', () => {
+    const s = setup();
+    s.w.addBuilding({ kind: 'house', x: 6, y: 4, w: 1, d: 1, seed: 1, workers: 0, residents: 2, door: { x: 6.5, y: 5 } });
+    expect(draw(s, 'road', [[2, 4.5], [12, 4.5]]).valid).toBe(false);
+  });
+});

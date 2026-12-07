@@ -1,0 +1,483 @@
+import { World } from '../sim/world';
+import { T, NetEdge } from '../sim/types';
+import { Proj, toScreen, toWorld, LAND_H } from './iso';
+import { GroundScene, Terrain, groundProj, groundSize, renderTerrain, drawGroundLines, SegIndex, LineStyleCtx, HW } from './ground';
+import { bakeDeck, pillarSprite } from './deck';
+import { buildingSprite, treeSprite, mountainSprite, propSprite } from './sprites';
+import { Sprite, makeCanvas } from './voxel';
+import { hash2, clamp, lerp, vnoise } from '../util';
+
+type Img = HTMLCanvasElement | OffscreenCanvas;
+
+export interface Drawable {
+  key: number;
+  img: Img;
+  glow: Img | null;
+  sx: number; // ground-cache px of the drawn region's top-left
+  sy: number;
+  srcX: number;
+  srcW: number;
+  h: number;
+}
+
+export interface DynSprite {
+  key: number;
+  spr: Sprite;
+  x: number; // cache px of anchor
+  y: number;
+  alpha?: number;
+}
+
+export interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+const BG_TOP = [64, 92, 128];
+const BG_BOT = [36, 52, 80];
+
+export class Renderer {
+  screen: HTMLCanvasElement;
+  sctx: CanvasRenderingContext2D;
+  buf: HTMLCanvasElement;
+  bctx: CanvasRenderingContext2D;
+  glowBuf: HTMLCanvasElement;
+  gctx: CanvasRenderingContext2D;
+  world!: World;
+  P!: Proj;
+  terr!: Terrain;
+  ground!: Img;
+  gctxGround!: CanvasRenderingContext2D;
+  terrainImg!: ImageData;
+  lineImg!: ImageData;
+  statics: Drawable[] = [];
+  netStatics: Drawable[] = [];
+  sparkles: Int32Array = new Int32Array(0);
+  cam: Camera = { x: 0, y: 0, zoom: 3 };
+  view = { x: 0, y: 0, w: 0, h: 0 }; // cache-px rect of the current frame
+  dpr = 1;
+  removedTrees = new Set<number>();
+  shadowScene!: GroundScene;
+  lampSpots: { x: number; y: number }[] = [];
+
+  constructor(screen: HTMLCanvasElement) {
+    this.screen = screen;
+    this.sctx = screen.getContext('2d')!;
+    this.buf = document.createElement('canvas');
+    this.bctx = this.buf.getContext('2d')!;
+    this.glowBuf = document.createElement('canvas');
+    this.gctx = this.glowBuf.getContext('2d')!;
+  }
+
+  setWorld(world: World) {
+    this.world = world;
+    this.P = groundProj(world.W, world.H);
+    this.terr = new Terrain(world.W, world.H, world.tiles, world.seed);
+    const sz = groundSize(world.W, world.H);
+    this.ground = makeCanvas(sz.w, sz.h);
+    this.gctxGround = this.ground.getContext('2d') as CanvasRenderingContext2D;
+    this.terrainImg = new ImageData(sz.w, sz.h);
+    this.removedTrees.clear();
+    this.shadowScene = this.groundScene();
+    renderTerrain(this.shadowScene, this.terr, this.terrainImg);
+    this.lineImg = new ImageData(new Uint8ClampedArray(this.terrainImg.data), sz.w, sz.h);
+    this.computeSparkles();
+    this.rebuildStatics();
+    this.networkChanged();
+  }
+
+  private groundScene(): GroundScene {
+    const w = this.world;
+    return {
+      W: w.W, H: w.H, tiles: w.tiles, seed: w.seed, nodes: w.net.nodes, edges: [...w.net.edges.values()],
+      shadowBoxes: w.buildings.map((b) => ({ x0: b.x + 0.15, y0: b.y + 0.15, x1: b.x + b.w - 0.15, y1: b.y + b.d - 0.15, h: buildingHeight(b) })),
+      shadowBlobs: w.trees.map((t) => ({ x: t.x, y: t.y, r: t.kind === 'bush' ? 0.22 : 0.3, h: t.kind === 'bush' ? 0.3 : 1.2 })),
+    };
+  }
+
+  private computeSparkles() {
+    const img = this.terrainImg;
+    const out: number[] = [];
+    const { W, H } = this.world;
+    for (let i = 0; i < 6000 * ((W * H) / 2000); i++) {
+      const px = Math.floor(hash2(i, 1, 77) * img.width), py = Math.floor(hash2(i, 2, 77) * img.height);
+      const [x, y] = toWorld(this.P, px, py, 0);
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      if (this.terr.land(x, y) < 0.35) out.push(px, py, Math.floor(hash2(i, 3, 77) * 1000));
+    }
+    this.sparkles = new Int32Array(out);
+  }
+
+  /** Static sprites: buildings, trees, mountains. */
+  rebuildStatics() {
+    const w = this.world;
+    const list: Drawable[] = [];
+    for (const b of w.buildings) {
+      if (b.kind === 'deco' && b.w === 0) continue;
+      const spr = buildingSprite({ kind: b.kind === 'deco' ? 'shop' : b.kind, w: b.w, d: b.d, seed: b.seed });
+      this.pushStrips(list, spr, b.x, b.y, b.x + b.w, b.y + b.d);
+    }
+    w.trees.forEach((t, i) => {
+      if (this.removedTrees.has(i)) return;
+      const spr = treeSprite(t.kind, t.v);
+      const [ax, ay] = toScreen(this.P, t.x, t.y, LAND_H);
+      list.push({ key: t.x + t.y + 0.2, img: spr.canvas, glow: null, sx: Math.round(ax + spr.ox), sy: Math.round(ay + spr.oy), srcX: 0, srcW: spr.w, h: spr.h });
+    });
+    // mountains: one column sprite per tile, heights from a smooth field plus ridged noise
+    const mh = (x: number, y: number) => {
+      const fx = x - 0.5, fy = y - 0.5;
+      const xi = Math.floor(fx), yi = Math.floor(fy), tx = fx - xi, ty = fy - yi;
+      const at = (a: number, b: number) => (a < 0 || b < 0 || a >= w.W || b >= w.H ? 0 : w.mountainH[b * w.W + a]);
+      const base = at(xi, yi) * (1 - tx) * (1 - ty) + at(xi + 1, yi) * tx * (1 - ty) + at(xi, yi + 1) * (1 - tx) * ty + at(xi + 1, yi + 1) * tx * ty;
+      const ridge = 1 - Math.abs(vnoise(x * 0.7, y * 0.7, w.seed + 31) * 2 - 1);
+      const detail = vnoise(x * 2.5, y * 2.5, w.seed + 32);
+      return Math.max(0, base * (0.55 + ridge * 0.65) * 16 + (detail - 0.5) * 5);
+    };
+    for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) {
+      if (w.tiles[y * w.W + x] !== T.Mountain) continue;
+      this.pushStrips(list, mountainSprite(x, y, mh), x, y, x + 1, y + 1);
+    }
+    list.sort((a, b) => a.key - b.key);
+    this.statics = list;
+  }
+
+  /** Slice a footprint sprite into 16px screen strips with correct depth keys. */
+  private pushStrips(list: Drawable[], spr: Sprite, x0: number, y0: number, x1: number, y1: number) {
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const [ax, ay] = toScreen(this.P, cx, cy, LAND_H);
+    const left = Math.round(ax + spr.ox), top = Math.round(ay + spr.oy);
+    const kMin = Math.floor(x0 - y1), kMax = Math.ceil(x1 - y0);
+    for (let k = kMin; k < kMax; k++) {
+      const bandL = this.P.ox + k * 16;
+      const s0 = Math.max(left, bandL), s1 = Math.min(left + spr.w, bandL + 16);
+      if (s1 <= s0) continue;
+      const key = Math.min(x1 + y1, 2 * y1 + k + 1, 2 * x1 - k);
+      list.push({ key, img: spr.canvas, glow: spr.glow, sx: s0, sy: top, srcX: s0 - left, srcW: s1 - s0, h: spr.h });
+    }
+  }
+
+  /** Re-render ground lines, decks and tree clearing after a network edit. */
+  networkChanged() {
+    const w = this.world;
+    const edges = [...w.net.edges.values()];
+    const groundIdx = new SegIndex(edges, (e, i) => e.pts[i].h < 0.05 && e.pts[i + 1].h < 0.05 && !(e.tunnel && e.tunnel[i]));
+    const shadowIdx = new SegIndex(edges, (e, i) => e.pts[i].h > 0.3 || e.pts[i + 1].h > 0.3, 1.4);
+    const junctionNodes = [...w.net.nodes.values()].filter((n) => n.h < 0.05 && w.net.degree(n.id, ['road', 'highway']) >= 3);
+    const ctx: LineStyleCtx = { junctionNodes, shadowIdx };
+    // trees cleared by construction
+    const prevRemoved = this.removedTrees;
+    this.removedTrees = new Set();
+    const anyIdx = new SegIndex(edges, () => true, 1);
+    w.trees.forEach((t, i) => {
+      const l = anyIdx.at(t.x, t.y);
+      if (!l) return;
+      for (const { e, i: si } of l) {
+        const a = e.pts[si], b = e.pts[si + 1];
+        const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
+        const tt = clamp(((t.x - a.x) * dx + (t.y - a.y) * dy) / L2, 0, 1);
+        if (Math.hypot(a.x + dx * tt - t.x, a.y + dy * tt - t.y) < HW[e.kind] + 0.2) { this.removedTrees.add(i); break; }
+      }
+    });
+    const treesChanged = prevRemoved.size !== this.removedTrees.size || [...this.removedTrees].some((i) => !prevRemoved.has(i));
+    if (treesChanged) {
+      this.shadowScene = this.groundScene();
+      this.shadowScene.shadowBlobs = this.shadowScene.shadowBlobs.filter((_, i) => !this.removedTrees.has(i));
+      renderTerrain(this.shadowScene, this.terr, this.terrainImg);
+      this.rebuildStatics();
+    }
+    drawGroundLines(this.shadowScene, this.terrainImg, this.lineImg, groundIdx, ctx, 0, 0, this.lineImg.width, this.lineImg.height);
+    this.gctxGround.putImageData(this.lineImg, 0, 0);
+    // decks
+    const decks: Drawable[] = [];
+    this.lampSpots = [];
+    for (const e of edges) this.bakeEdgeDecks(e, decks);
+    for (const e of edges) this.collectLamps(e);
+    decks.sort((a, b) => a.key - b.key);
+    this.netStatics = decks;
+  }
+
+  private bakeEdgeDecks(e: NetEdge, out: Drawable[]) {
+    const n = e.pts.length;
+    let i = 0;
+    while (i < n - 1) {
+      if (e.pts[i].h < 0.02 && e.pts[i + 1].h < 0.02) { i++; continue; }
+      const start = i;
+      let end = i;
+      while (end < n - 1 && end - start < 6 && (e.pts[end].h >= 0.02 || e.pts[end + 1].h >= 0.02)) end++;
+      const ch = bakeDeck(e, start, end, this.P);
+      if (ch) out.push({ key: ch.key, img: ch.canvas, glow: null, sx: ch.sx, sy: ch.sy, srcX: 0, srcW: ch.canvas.width, h: ch.canvas.height });
+      i = end;
+    }
+    // pillars every ~1.5 tiles where high enough
+    for (let s = 0.75; s < e.len - 0.3; s += 1.5) {
+      const idx = Math.min(n - 1, Math.round(s / (e.len / (n - 1))));
+      const p = e.pts[idx];
+      if (p.h < 0.35) continue;
+      const water = this.world.tile(p.x, p.y) === T.Water;
+      const base = water ? 0 : LAND_H;
+      const hpx = Math.round((LAND_H + p.h - base) * 16) - 2;
+      const img = pillarSprite(hpx, water);
+      const [sx, sy] = toScreen(this.P, p.x, p.y, LAND_H + p.h);
+      out.push({ key: p.x + p.y + 0.05, img, glow: null, sx: Math.round(sx - 2), sy: Math.round(sy + 2), srcX: 0, srcW: img.width, h: img.height });
+    }
+  }
+
+  private collectLamps(e: NetEdge) {
+    if (e.kind !== 'road' && e.kind !== 'highway') return;
+    for (let s = 1; s < e.len - 0.5; s += 2.2) {
+      const i = Math.round((s / e.len) * (e.pts.length - 1));
+      const p = e.pts[i];
+      if (p.h > 0.02) continue;
+      const q = e.pts[Math.min(e.pts.length - 1, i + 1)], r = e.pts[Math.max(0, i - 1)];
+      const ang = Math.atan2(q.y - r.y, q.x - r.x);
+      const side = ((s / 2.2) | 0) % 2 ? 1 : -1;
+      const off = HW[e.kind] - 0.05;
+      this.lampSpots.push({ x: p.x - Math.sin(ang) * off * side, y: p.y + Math.cos(ang) * off * side });
+    }
+  }
+
+  resize(cssW: number, cssH: number, dpr: number) {
+    this.dpr = dpr;
+    this.screen.width = Math.round(cssW * dpr);
+    this.screen.height = Math.round(cssH * dpr);
+  }
+
+  /** Device-pixel scale from native pixels. */
+  scale() {
+    return this.cam.zoom * this.dpr;
+  }
+
+  screenToWorld(cssX: number, cssY: number, h = LAND_H): [number, number] {
+    const s = this.scale();
+    const px = this.view.x + (cssX * this.dpr) / s;
+    const py = this.view.y + (cssY * this.dpr) / s;
+    return toWorld(this.P, px, py, h);
+  }
+
+  worldToScreen(x: number, y: number, h = LAND_H): [number, number] {
+    const [px, py] = toScreen(this.P, x, y, h);
+    const s = this.scale();
+    return [((px - this.view.x) * s) / this.dpr, ((py - this.view.y) * s) / this.dpr];
+  }
+
+  /**
+   * Render a frame.
+   * tod: minutes after 17:00. dyn: dynamic sprites. overlay: drawn in buffer space after objects.
+   */
+  frame(tod: number, time: number, dyn: DynSprite[], people: Float32Array, peopleCount: number, overlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void) {
+    const s = this.scale();
+    const sw = this.screen.width, sh = this.screen.height;
+    const bw = Math.ceil(sw / s) + 2, bh = Math.ceil(sh / s) + 2;
+    if (this.buf.width !== bw || this.buf.height !== bh) {
+      this.buf.width = bw; this.buf.height = bh;
+      this.glowBuf.width = bw; this.glowBuf.height = bh;
+    }
+    const [ax, ay] = toScreen(this.P, this.cam.x, this.cam.y, LAND_H);
+    const vx = ax - sw / s / 2, vy = ay - sh / s / 2;
+    const ix = Math.floor(vx), iy = Math.floor(vy);
+    this.view = { x: vx, y: vy, w: bw, h: bh };
+    const g = this.bctx;
+    g.imageSmoothingEnabled = false;
+    // background
+    const grd = g.createLinearGradient(0, 0, 0, bh);
+    grd.addColorStop(0, `rgb(${BG_TOP})`); grd.addColorStop(1, `rgb(${BG_BOT})`);
+    g.fillStyle = grd;
+    g.fillRect(0, 0, bw, bh);
+    g.drawImage(this.ground as CanvasImageSource, -ix, -iy);
+    this.drawSparkles(g, ix, iy, bw, bh, time);
+    // depth-sorted objects
+    const vis = this.visibleStatics(ix, iy, bw, bh);
+    dyn.sort((a, b) => a.key - b.key);
+    let si = 0, di = 0;
+    // people are drawn as tiny figures sorted alongside dynamic sprites
+    const pOrder = this.sortPeople(people, peopleCount);
+    let pi = 0;
+    while (si < vis.length || di < dyn.length || pi < pOrder.length) {
+      const ks = si < vis.length ? vis[si].key : Infinity;
+      const kd = di < dyn.length ? dyn[di].key : Infinity;
+      const kp = pi < pOrder.length ? people[pOrder[pi] * 6 + 2] : Infinity;
+      if (ks <= kd && ks <= kp) {
+        const d = vis[si++];
+        g.drawImage(d.img as CanvasImageSource, d.srcX, 0, d.srcW, d.h, d.sx - ix, d.sy - iy, d.srcW, d.h);
+      } else if (kd <= kp) {
+        const d = dyn[di++];
+        if (d.alpha !== undefined) g.globalAlpha = d.alpha;
+        g.drawImage(d.spr.canvas as CanvasImageSource, Math.round(d.x + d.spr.ox) - ix, Math.round(d.y + d.spr.oy) - iy);
+        g.globalAlpha = 1;
+      } else {
+        this.drawPerson(g, people, pOrder[pi++], ix, iy, time);
+      }
+    }
+    if (overlay) overlay(g, { x: ix, y: iy });
+    // lighting
+    const [tr, tg, tb] = tint(tod);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = `rgb(${tr | 0},${tg | 0},${tb | 0})`;
+    g.fillRect(0, 0, bw, bh);
+    g.globalCompositeOperation = 'source-over';
+    const night = nightness(tod);
+    if (night > 0.01) this.glowPass(vis, dyn, ix, iy, bw, bh, night, time);
+    // blit with sub-pixel offset for smooth scrolling
+    const fx = (vx - ix) * s, fy = (vy - iy) * s;
+    const sc = this.sctx;
+    sc.imageSmoothingEnabled = false;
+    sc.drawImage(this.buf, 0, 0, bw, bh, -fx, -fy, bw * s, bh * s);
+  }
+
+  private visibleStatics(ix: number, iy: number, bw: number, bh: number) {
+    const out: Drawable[] = [];
+    const a = this.statics, b = this.netStatics;
+    let i = 0, j = 0;
+    while (i < a.length || j < b.length) {
+      const d = j >= b.length || (i < a.length && a[i].key <= b[j].key) ? a[i++] : b[j++];
+      if (d.sx + d.srcW < ix || d.sx > ix + bw || d.sy + d.h < iy || d.sy > iy + bh) continue;
+      out.push(d);
+    }
+    return out;
+  }
+
+  private sortOrder = new Int32Array(0);
+  private sortPeople(people: Float32Array, n: number) {
+    if (this.sortOrder.length < n) this.sortOrder = new Int32Array(n * 2);
+    const o: number[] = [];
+    const { x, y, w, h } = this.view;
+    for (let i = 0; i < n; i++) {
+      const px = people[i * 6], py = people[i * 6 + 1];
+      if (px < x - 4 || py < y - 8 || px > x + w + 4 || py > y + h + 4) continue;
+      o.push(i);
+    }
+    o.sort((a, b) => people[a * 6 + 2] - people[b * 6 + 2]);
+    return o;
+  }
+
+  /** people buffer layout: [px, py, key, colorIdx, phase, flags] */
+  private drawPerson(g: CanvasRenderingContext2D, p: Float32Array, i: number, ix: number, iy: number, time: number) {
+    const x = Math.round(p[i * 6]) - ix, y = Math.round(p[i * 6 + 1]) - iy;
+    const c = PERSON_COLORS[p[i * 6 + 3] | 0];
+    const bob = (Math.floor(time * 8 + p[i * 6 + 4]) & 1) && p[i * 6 + 5] === 1 ? 1 : 0;
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.fillRect(x - 1, y, 3, 1);
+    g.fillStyle = c;
+    g.fillRect(x, y - 3 - bob, 1, 2);
+    g.fillRect(x - 1 + (bob ? 1 : 0), y - 1, 1, 1);
+    g.fillRect(x + 1 - (bob ? 1 : 0), y - 1, 1, 1);
+    g.fillStyle = '#f0c8a0';
+    g.fillRect(x, y - 4 - bob, 1, 1);
+  }
+
+  private drawSparkles(g: CanvasRenderingContext2D, ix: number, iy: number, bw: number, bh: number, time: number) {
+    const sp = this.sparkles;
+    g.fillStyle = 'rgba(235,248,255,0.9)';
+    const t = time * 1.3;
+    for (let i = 0; i < sp.length; i += 3) {
+      const px = sp[i] - ix, py = sp[i + 1] - iy;
+      if (px < 0 || py < 0 || px >= bw || py >= bh) continue;
+      const ph = (t + sp[i + 2] * 0.0061) % 1;
+      if (ph < 0.12) g.fillRect(px - (ph < 0.06 ? 0 : 1), py, ph < 0.06 ? 1 : 3, 1);
+      else if (ph > 0.5 && ph < 0.56) { g.fillStyle = 'rgba(120,180,220,0.6)'; g.fillRect(px - 2, py, 4, 1); g.fillStyle = 'rgba(235,248,255,0.9)'; }
+    }
+  }
+
+  private glowPass(vis: Drawable[], dyn: DynSprite[], ix: number, iy: number, bw: number, bh: number, night: number, time: number) {
+    const g = this.gctx;
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, bw, bh);
+    // street lamp pools on the ground
+    g.globalCompositeOperation = 'lighter';
+    for (const l of this.lampSpots) {
+      const [sx, sy] = toScreen(this.P, l.x, l.y, LAND_H);
+      const x = sx - ix, y = sy - iy;
+      if (x < -20 || y < -20 || x > bw + 20 || y > bh + 20) continue;
+      g.drawImage(lampPool(), Math.round(x - 12), Math.round(y - 6));
+    }
+    g.globalCompositeOperation = 'source-over';
+    // occluders and emissive windows in depth order
+    let di = 0;
+    for (const d of vis) {
+      while (di < dyn.length && dyn[di].key < d.key) this.dynGlow(g, dyn[di++], ix, iy);
+      if (d.glow) g.drawImage(d.glow as CanvasImageSource, d.srcX, 0, d.srcW, d.h, d.sx - ix, d.sy - iy, d.srcW, d.h);
+    }
+    while (di < dyn.length) this.dynGlow(g, dyn[di++], ix, iy);
+    // lamp heads
+    g.fillStyle = '#ffe4a0';
+    for (const l of this.lampSpots) {
+      const [sx, sy] = toScreen(this.P, l.x, l.y, LAND_H);
+      g.fillRect(Math.round(sx - ix), Math.round(sy - iy - 11), 1, 1);
+    }
+    const b = this.bctx;
+    b.globalCompositeOperation = 'lighter';
+    b.globalAlpha = night;
+    b.drawImage(this.glowBuf, 0, 0);
+    // soft bloom
+    b.globalAlpha = night * 0.55;
+    b.filter = 'blur(3px)';
+    b.drawImage(this.glowBuf, 0, 0);
+    b.filter = 'none';
+    b.globalAlpha = 1;
+    b.globalCompositeOperation = 'source-over';
+    void time;
+  }
+
+  private dynGlow(g: CanvasRenderingContext2D, d: DynSprite, ix: number, iy: number) {
+    if (!d.spr.glow) return;
+    g.drawImage(d.spr.glow as CanvasImageSource, Math.round(d.x + d.spr.ox) - ix, Math.round(d.y + d.spr.oy) - iy);
+  }
+}
+
+export const PERSON_COLORS = ['#3a5ba8', '#c84a4a', '#3f8f5a', '#d8a030', '#7a4fa0', '#2f2f3a', '#e07a3a', '#3aa0a8'];
+
+let _pool: Img | null = null;
+function lampPool(): Img {
+  if (_pool) return _pool;
+  const c = makeCanvas(25, 13);
+  const g = c.getContext('2d') as CanvasRenderingContext2D;
+  const grd = g.createRadialGradient(12.5, 6.5, 0, 12.5, 6.5, 12);
+  grd.addColorStop(0, 'rgba(255,200,120,0.55)');
+  grd.addColorStop(1, 'rgba(255,200,120,0)');
+  g.save();
+  g.scale(1, 0.5);
+  g.fillStyle = grd;
+  g.translate(0, 6.5);
+  g.fillRect(0, 0, 25, 26);
+  g.restore();
+  _pool = c;
+  return c;
+}
+
+export function buildingHeight(b: { kind: string; seed: number }) {
+  switch (b.kind) {
+    case 'house': return 0.9;
+    case 'terrace': return 1.0;
+    case 'shop': return 0.9;
+    case 'apartment': return 1.6;
+    case 'office': return 2.8;
+    case 'tower': return 4.5;
+    default: return 1;
+  }
+}
+
+/** Multiply tint by time of day (minutes after 17:00). */
+export function tint(tod: number): [number, number, number] {
+  const keys: [number, number[]][] = [
+    [-60, [255, 248, 236]],
+    [0, [255, 240, 220]],
+    [40, [255, 214, 182]],
+    [65, [226, 170, 170]],
+    [85, [150, 138, 186]],
+    [110, [104, 108, 160]],
+  ];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [t0, c0] = keys[i], [t1, c1] = keys[i + 1];
+    if (tod <= t1) {
+      const t = clamp((tod - t0) / (t1 - t0), 0, 1);
+      return [lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t), lerp(c0[2], c1[2], t)];
+    }
+  }
+  return keys[keys.length - 1][1] as [number, number, number];
+}
+
+export function nightness(tod: number) {
+  return clamp((tod - 45) / 45, 0, 1);
+}

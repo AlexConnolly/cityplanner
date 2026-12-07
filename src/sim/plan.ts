@@ -1,0 +1,52 @@
+import { Network } from './network';
+
+export type StopKind = 'bus' | 'station' | 'pier' | 'airport';
+export type LineMode = 'bus' | 'train' | 'intercity' | 'ferry' | 'air';
+
+export interface Stop {
+  id: number;
+  kind: StopKind;
+  x: number;
+  y: number;
+  h: number;
+  ang: number;
+}
+
+export interface TLine {
+  id: number;
+  mode: LineMode;
+  stops: number[];
+  vehicles: number;
+  color: number; // index into LINE_COLORS
+}
+
+export const LINE_COLORS = ['#e8524a', '#3b82f6', '#f2b636', '#22a06b', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
+
+export const STOP_FOR: Record<LineMode, StopKind> = { bus: 'bus', train: 'station', intercity: 'station', ferry: 'pier', air: 'airport' };
+
+/** Everything the player builds. Cloned for undo. */
+export class Plan {
+  net = new Network();
+  stops = new Map<number, Stop>();
+  lines = new Map<number, TLine>();
+  nextId = 1;
+
+  clone(): Plan {
+    const p = new Plan();
+    p.net = this.net.clone();
+    for (const [k, v] of this.stops) p.stops.set(k, { ...v });
+    for (const [k, v] of this.lines) p.lines.set(k, { ...v, stops: v.stops.slice() });
+    p.nextId = this.nextId;
+    return p;
+  }
+
+  toJSON() {
+    return {
+      edges: [...this.net.edges.values()].map((e) => ({ kind: e.kind, pts: e.pts.map((p) => [round(p.x), round(p.y), round(p.h)]), tunnel: e.tunnel?.some(Boolean) ? e.tunnel.map((t) => (t ? 1 : 0)) : undefined })),
+      stops: [...this.stops.values()].map((s) => ({ id: s.id, kind: s.kind, x: round(s.x), y: round(s.y), h: round(s.h), ang: round(s.ang) })),
+      lines: [...this.lines.values()].map((l) => ({ mode: l.mode, stops: l.stops, vehicles: l.vehicles, color: l.color })),
+    };
+  }
+}
+
+const round = (v: number) => Math.round(v * 1000) / 1000;

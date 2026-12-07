@@ -1,0 +1,989 @@
+import { World } from './world';
+import { Plan, TLine, Stop, LineMode } from './plan';
+import { Building, Pt, Zone, T, NetEdge } from './types';
+import { WalkGrid, WALK_SPEED, MinHeap } from './walk';
+import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route } from './links';
+import { sampleAt, segX, cumulative } from './geom';
+import { rng } from '../util';
+
+export const DT = 1 / 60; // minutes per step
+export const DEADLINE = 90; // 6:30pm
+export const END_TIME = 100;
+
+export type Weather = 'clear' | 'rain' | 'snow' | 'fog';
+
+export interface SimConfig {
+  carShare: number;
+  weather: Weather;
+  seed: number;
+  departSpread: number; // minutes over which offices empty
+  events?: { at: number; office: number; workers: number }[];
+}
+
+export const VEH = {
+  car: { vmax: 3.6, len: 0.42, cap: 1 },
+  bus: { vmax: 3.3, len: 0.9, cap: 30 },
+  train: { vmax: 7.5, len: 1.4, cap: 120 },
+  intercity: { vmax: 13, len: 1.8, cap: 260 },
+  ferry: { vmax: 2.6, len: 1.0, cap: 50 },
+  plane: { vmax: 22, len: 1.6, cap: 90 },
+};
+
+const MODE_VEH: Record<LineMode, VehType> = { bus: 'bus', train: 'train', intercity: 'intercity', ferry: 'ferry', air: 'plane' };
+const DWELL: Record<LineMode, number> = { bus: 0.3, train: 0.6, intercity: 0.9, ferry: 0.8, air: 3 };
+const MIN_GAP = 0.12;
+export const ACCESS_R = 1.3;
+
+export type PState = 'office' | 'walk' | 'wait' | 'ride' | 'drive' | 'parkwait' | 'home' | 'stuck';
+
+type Leg =
+  | { k: 'walk'; to: Pt; key: string; toStop?: number }
+  | { k: 'ride'; line: number; from: number; to: number }
+  | { k: 'drive' };
+
+export interface Person {
+  id: number;
+  office: Building;
+  home: Building;
+  hasCar: boolean;
+  depart: number;
+  state: PState;
+  legs: Leg[];
+  leg: number;
+  x: number;
+  y: number;
+  h: number;
+  path: Pt[] | null;
+  pi: number;
+  cross: { i: number; at: number; link: Link[]; s: number; e: NetEdge }[];
+  crossing: { e: NetEdge; s: number; i: number; at: number } | null;
+  crossWait: number;
+  waitSince: number;
+  veh: Veh | null;
+  arrived: number;
+  mode: 'walk' | 'car' | 'transit' | null;
+  color: number;
+  stopId: number;
+  moving: boolean;
+  replans: number;
+}
+
+interface Visit { stop: Stop; pos: EdgePos | null; }
+interface Hop { route: Route | null; path: Pt[] | null; cum: number[] | null; time: number; }
+
+export interface LineRun {
+  line: TLine;
+  mode: LineMode;
+  visits: Visit[]; // stop visits in one cycle
+  hops: Hop[]; // hop k: visit k -> visit k+1 (cyclic)
+  cycle: number;
+  headway: number;
+  ok: boolean;
+  problem: string;
+  vehicles: TVeh[];
+}
+
+export interface TVeh extends Veh {
+  run: LineRun;
+  hop: number; // current hop index; at stop `hop` when dwelling
+  atStop: boolean;
+  pax: Person[];
+  cap: number;
+  fs: number; // free-path progress for ferries/planes
+}
+
+export interface SimStats {
+  home: number;
+  late: number;
+  stuck: number;
+  total: number;
+  byMode: { walk: number; car: number; transit: number };
+  co2: number;
+  avgTrip: number;
+}
+
+export class Sim {
+  t = 0; // minutes after 17:00
+  people: Person[] = [];
+  walk: WalkGrid;
+  roads: LinkGraph;
+  rails: LinkGraph;
+  cars: Veh[] = [];
+  runs: LineRun[] = [];
+  blockers = new Map<number, { s: number; n: number }[]>(); // edge id -> pedestrians on the road
+  queues = new Map<number, Veh[]>(); // junction node -> waiting vehicles
+  busy = new Map<number, number>(); // junction node -> free at time
+  stopWait = new Map<number, Person[]>();
+  access = new Map<number, EdgePos | null>();
+  co2 = 0;
+  vid = 1;
+  done = false;
+  carF: number;
+  walkF: number;
+  private rnd: () => number;
+  private transitCache = new Map<string, { legs: Leg[]; t: number } | null>();
+  events: string[] = [];
+
+  constructor(public world: World, public plan: Plan, public cfg: SimConfig) {
+    this.rnd = rng(cfg.seed);
+    this.carF = cfg.weather === 'rain' ? 0.8 : cfg.weather === 'snow' ? 0.6 : 1;
+    this.walkF = cfg.weather === 'rain' ? 0.85 : cfg.weather === 'snow' ? 0.7 : 1;
+    this.walk = new WalkGrid(world, plan);
+    this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
+    this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
+    for (const b of world.buildings) this.access.set(b.id, this.findAccess(b));
+    this.setupLines();
+    this.spawnPeople();
+  }
+
+  // ---------------------------------------------------------------- setup
+
+  private findAccess(b: Building): EdgePos | null {
+    return buildingAccess(this.plan, b);
+  }
+
+  private spawnPeople() {
+    const offices = this.world.buildings.filter((b) => b.workers > 0);
+    const homes = this.world.buildings.filter((b) => b.residents > 0);
+    const slots: Building[] = [];
+    for (const h of homes) for (let i = 0; i < h.residents; i++) slots.push(h);
+    // deterministic shuffle of home slots
+    for (let i = slots.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rnd() * (i + 1));
+      [slots[i], slots[j]] = [slots[j], slots[i]];
+    }
+    let si = 0, id = 0;
+    for (const o of offices) {
+      for (let k = 0; k < o.workers; k++) {
+        const home = slots[si++ % Math.max(1, slots.length)];
+        if (!home) break;
+        this.people.push(this.newPerson(id++, o, home, (k / o.workers) * this.cfg.departSpread + this.rnd() * 1.5));
+      }
+    }
+    for (const ev of this.cfg.events ?? []) {
+      const o = this.world.buildings[ev.office];
+      for (let k = 0; k < ev.workers; k++) {
+        const home = slots[si++ % Math.max(1, slots.length)];
+        this.people.push(this.newPerson(id++, o, home, ev.at + (k / ev.workers) * 6));
+      }
+    }
+  }
+
+  private newPerson(id: number, office: Building, home: Building, depart: number): Person {
+    return {
+      id, office, home, hasCar: this.rnd() < this.cfg.carShare, depart, state: 'office', legs: [], leg: 0,
+      x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
+      waitSince: 0, veh: null, arrived: -1, mode: null, color: Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0,
+    };
+  }
+
+  private setupLines() {
+    for (const line of this.plan.lines.values()) {
+      const stops = line.stops.map((id) => this.plan.stops.get(id)).filter(Boolean) as Stop[];
+      const loop = stops.length > 2 && stops[0].id === stops[stops.length - 1].id;
+      const seq = loop ? stops.slice(0, -1) : stops;
+      const order = loop ? seq : [...seq, ...seq.slice(1, -1).reverse()];
+      const run: LineRun = { line, mode: line.mode, visits: [], hops: [], cycle: 0, headway: 0, ok: true, problem: '', vehicles: [] };
+      const net = line.mode === 'bus' ? this.roads : this.rails;
+      run.visits = order.map((stop) => ({
+        stop,
+        pos: line.mode === 'bus' || line.mode === 'train' || line.mode === 'intercity'
+          ? nearestEdgePos(this.plan.net, stop.x, stop.y, 0.5, (e) => e.kind === (line.mode === 'bus' ? 'road' : 'rail'))
+          : null,
+      }));
+      const vt = MODE_VEH[line.mode];
+      const v = VEH[vt].vmax;
+      for (let k = 0; k < run.visits.length; k++) {
+        const a = run.visits[k], b = run.visits[(k + 1) % run.visits.length];
+        let hop: Hop = { route: null, path: null, cum: null, time: Infinity };
+        if (line.mode === 'ferry') {
+          const path = waterPath(this.world, a.stop, b.stop);
+          if (path) { const cum = cumulative(path); hop = { route: null, path, cum, time: cum[cum.length - 1] / (v * 0.9) }; }
+        } else if (line.mode === 'air') {
+          const path = [{ x: a.stop.x, y: a.stop.y }, { x: b.stop.x, y: b.stop.y }];
+          const cum = cumulative(path);
+          hop = { route: null, path, cum, time: cum[1] / (v * 0.75) + 2 };
+        } else if (a.pos && b.pos) {
+          const r = route(net, a.pos, b.pos, () => true);
+          if (r) hop = { route: r, path: null, cum: null, time: r.time * (vt === 'bus' ? 1.25 : 1.1) * (v < 4 ? 3.6 / v : 1) };
+          if (r && vt !== 'bus') hop.time = routeLen(r) / (v * 0.8);
+        }
+        if (!isFinite(hop.time)) { run.ok = false; run.problem = `cannot reach ${stopName(this.plan, b.stop)}`; }
+        run.hops.push(hop);
+      }
+      run.cycle = run.hops.reduce((s, h) => s + h.time + DWELL[line.mode], 0);
+      run.headway = run.cycle / Math.max(1, line.vehicles);
+      this.runs.push(run);
+      if (run.ok) this.spawnLineVehicles(run);
+    }
+  }
+
+  private spawnLineVehicles(run: LineRun) {
+    const vt = MODE_VEH[run.mode];
+    const spec = VEH[vt];
+    const n = run.line.vehicles;
+    for (let k = 0; k < n; k++) {
+      // spread vehicles over the cycle by starting them at different hops
+      const hop = Math.floor((k / n) * run.hops.length) % run.hops.length;
+      const v: TVeh = {
+        id: this.vid++, type: vt, link: null, lane: 0, p: 0, v: 0, vmax: spec.vmax, len: spec.len, route: [], ri: 0, endP: 0, waitJ: 0,
+        dwell: 0.2 + k * 0.05, color: run.line.color, x: run.visits[hop].stop.x, y: run.visits[hop].stop.y, h: run.visits[hop].stop.h, ang: run.visits[hop].stop.ang,
+        alive: true, run, hop, atStop: true, pax: [], cap: spec.cap, fs: 0,
+      };
+      run.vehicles.push(v);
+    }
+  }
+
+  // ---------------------------------------------------------------- decisions
+
+  private planTrip(p: Person, from: Pt, isOffice: boolean): { legs: Leg[]; mode: Person['mode'] } | null {
+    const homeKey = 'b' + p.home.id;
+    const homeField = this.walk.field(homeKey, p.home.door);
+    const walkT = this.walk.timeFrom(homeField, from) / this.walkF;
+    const walkCost = walkT <= 20 ? walkT : 20 + (walkT - 20) * 1.4;
+    let best: { legs: Leg[]; mode: Person['mode']; cost: number } | null = null;
+    if (isFinite(walkT)) best = { legs: [{ k: 'walk', to: p.home.door, key: homeKey }], mode: 'walk', cost: walkCost };
+    // car
+    if (p.hasCar && isOffice) {
+      const a = this.access.get(p.office.id), b = this.access.get(p.home.id);
+      if (a && b) {
+        const r = route(this.roads, a, b, (l) => !l.carBan && !this.roads.closed(l, this.t));
+        if (r) {
+          const c = (r.time / this.carF + 1.5) * 1.2;
+          if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
+        }
+      }
+    }
+    // transit
+    const tr = this.transitPlan(p, from, isOffice);
+    if (tr && (!best || tr.t < best.cost)) best = { legs: tr.legs, mode: 'transit', cost: tr.t };
+    return best;
+  }
+
+  private transitPlan(p: Person, from: Pt, isOffice: boolean) {
+    const runs = this.runs.filter((r) => r.ok);
+    if (!runs.length) return null;
+    const ck = isOffice ? `${p.office.id}:${p.home.id}` : '';
+    if (ck && this.transitCache.has(ck)) return this.transitCache.get(ck)!;
+    const stops = [...this.plan.stops.values()];
+    const homeKey = 'b' + p.home.id;
+    // walking minutes from origin to each stop, and from each stop to home
+    const toStop = new Map<number, number>(), toHome = new Map<number, number>();
+    for (const s of stops) {
+      const f = this.walk.field('s' + s.id, s);
+      toStop.set(s.id, this.walk.timeFrom(f, from) / this.walkF);
+      toHome.set(s.id, this.walk.timeFrom(f, p.home.door) / this.walkF);
+    }
+    // Dijkstra over stops; state value = perceived minutes
+    const dist = new Map<number, number>();
+    const prev = new Map<number, { from: number; line: number } | { from: -1 }>();
+    const heap = new MinHeap();
+    for (const s of stops) {
+      const w = toStop.get(s.id)!;
+      if (w < 30) { dist.set(s.id, w); prev.set(s.id, { from: -1 }); heap.push(s.id, w); }
+    }
+    while (heap.size) {
+      const [sid, d] = heap.pop();
+      if (d > (dist.get(sid) ?? Infinity)) continue;
+      for (const run of runs) {
+        const ks = run.visits.map((v, i) => (v.stop.id === sid ? i : -1)).filter((i) => i >= 0);
+        if (!ks.length) continue;
+        const wait = Math.min(run.headway / 2, 15) + 1.5;
+        const seen = new Set<number>();
+        for (const k0 of ks) {
+          let acc = 0;
+          for (let step = 1; step < run.visits.length; step++) {
+            const hop = run.hops[(k0 + step - 1) % run.hops.length];
+            acc += hop.time + DWELL[run.mode];
+            const to = run.visits[(k0 + step) % run.visits.length].stop.id;
+            if (to === sid) break;
+            if (seen.has(to)) continue;
+            seen.add(to);
+            const nd = d + wait + acc * 0.8;
+            if (nd < (dist.get(to) ?? Infinity)) { dist.set(to, nd); prev.set(to, { from: sid, line: run.line.id }); heap.push(to, nd); }
+          }
+        }
+      }
+      // walking transfers between nearby stops
+      const fs = this.walk.field('s' + sid, this.plan.stops.get(sid)!);
+      for (const s of stops) {
+        if (s.id === sid) continue;
+        const w = this.walk.timeFrom(fs, s) / this.walkF;
+        if (w > 8) continue;
+        const nd = d + w + 1;
+        if (nd < (dist.get(s.id) ?? Infinity)) { dist.set(s.id, nd); prev.set(s.id, { from: sid, line: -1 }); heap.push(s.id, nd); }
+      }
+    }
+    let bestS = -1, bestT = Infinity;
+    for (const s of stops) {
+      const d = dist.get(s.id);
+      if (d === undefined) continue;
+      const pv = prev.get(s.id)!;
+      if (pv.from === -1) continue; // must ride at least once
+      const t = d + toHome.get(s.id)!;
+      if (t < bestT) { bestT = t; bestS = s.id; }
+    }
+    let res: { legs: Leg[]; t: number } | null = null;
+    if (bestS >= 0 && isFinite(bestT)) {
+      const legs: Leg[] = [{ k: 'walk', to: p.home.door, key: homeKey }];
+      let cur = bestS;
+      while (true) {
+        const pv = prev.get(cur)!;
+        if (pv.from === -1) {
+          const s = this.plan.stops.get(cur)!;
+          legs.push({ k: 'walk', to: { x: s.x, y: s.y }, key: 's' + cur, toStop: cur });
+          break;
+        }
+        const pl = pv as { from: number; line: number };
+        if (pl.line === -1) {
+          const s = this.plan.stops.get(cur)!;
+          legs.push({ k: 'walk', to: { x: s.x, y: s.y }, key: 's' + cur, toStop: cur });
+        } else legs.push({ k: 'ride', line: pl.line, from: pl.from, to: cur });
+        cur = pl.from;
+      }
+      legs.reverse();
+      res = { legs, t: bestT };
+    }
+    if (ck) this.transitCache.set(ck, res);
+    return res;
+  }
+
+  /** People with no way home at all (checked before the run). */
+  unreachable(): Person[] {
+    return this.people.filter((p) => !this.planTrip(p, p.office.door, true));
+  }
+
+  // ---------------------------------------------------------------- stepping
+
+  step() {
+    if (this.done) return;
+    this.t += DT;
+    for (const p of this.people) this.stepPerson(p);
+    this.stepVehicles(this.roads);
+    this.stepVehicles(this.rails);
+    for (const run of this.runs) for (const v of run.vehicles) if (v.type === 'ferry' || v.type === 'plane') this.stepFree(v);
+    for (const run of this.runs) for (const v of run.vehicles) if (v.atStop) this.stepDwell(v);
+    if (Math.floor(this.t / DT) % 60 === 0) this.updateCongestion();
+    const remaining = this.people.some((p) => p.state !== 'home' && p.state !== 'stuck');
+    if (this.t >= 0 && !remaining) this.done = true;
+    if (this.t >= END_TIME) this.done = true;
+  }
+
+  private stepPerson(p: Person) {
+    p.moving = false;
+    switch (p.state) {
+      case 'office':
+        if (this.t >= p.depart) this.depart(p);
+        return;
+      case 'walk':
+        this.stepWalk(p);
+        return;
+      case 'wait':
+        if (this.t - p.waitSince > 25 && p.replans < 2) {
+          // nothing came: reconsider from the stop
+          this.leaveStop(p);
+          p.replans++;
+          const tp = this.planTrip(p, { x: p.x, y: p.y }, false);
+          if (tp) { p.legs = tp.legs; p.leg = 0; this.startLeg(p); }
+        }
+        return;
+      case 'parkwait':
+        this.trySpawnCar(p);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private depart(p: Person) {
+    const tp = this.planTrip(p, p.office.door, true);
+    if (!tp) { p.state = 'stuck'; return; }
+    p.legs = tp.legs;
+    p.mode = tp.mode;
+    p.leg = 0;
+    this.startLeg(p);
+  }
+
+  private startLeg(p: Person) {
+    const leg = p.legs[p.leg];
+    if (!leg) { this.arrive(p); return; }
+    if (leg.k === 'walk') {
+      const f = this.walk.field(leg.key, leg.to);
+      const path = this.walk.path(f, { x: p.x, y: p.y }, leg.to);
+      if (!path) { p.state = 'stuck'; return; }
+      p.path = path;
+      p.pi = 0;
+      p.cross = this.findCrossings(path);
+      p.state = 'walk';
+    } else if (leg.k === 'ride') {
+      p.state = 'wait';
+      p.stopId = leg.from;
+      p.waitSince = this.t;
+      const s = this.plan.stops.get(leg.from)!;
+      p.x = s.x; p.y = s.y;
+      if (!this.stopWait.has(leg.from)) this.stopWait.set(leg.from, []);
+      this.stopWait.get(leg.from)!.push(p);
+    } else {
+      p.state = 'parkwait';
+      this.trySpawnCar(p);
+    }
+  }
+
+  private leaveStop(p: Person) {
+    const q = this.stopWait.get(p.stopId);
+    if (q) { const i = q.indexOf(p); if (i >= 0) q.splice(i, 1); }
+  }
+
+  private arrive(p: Person) {
+    p.state = 'home';
+    p.arrived = this.t;
+    p.x = p.home.door.x; p.y = p.home.door.y;
+  }
+
+  private findCrossings(path: Pt[]) {
+    const out: Person['cross'] = [];
+    for (const e of this.plan.net.edges.values()) {
+      if (e.kind !== 'road') continue;
+      for (let i = 0; i < path.length - 1; i++) {
+        for (let j = 0; j < e.pts.length - 1; j++) {
+          if (e.pts[j].h > 0.05 || e.pts[j + 1].h > 0.05) continue;
+          const x = segX(path[i], path[i + 1], e.pts[j], e.pts[j + 1]);
+          if (!x) continue;
+          const s = e.cum[j] + x[1] * (e.cum[j + 1] - e.cum[j]);
+          const links = this.roads.byEdge.get(e.id) ?? [];
+          out.push({ i, at: x[0], link: links, s, e });
+        }
+      }
+    }
+    out.sort((a, b) => a.i + a.at - (b.i + b.at));
+    return out;
+  }
+
+  private stepWalk(p: Person) {
+    const path = p.path!;
+    let budget = DT * WALK_SPEED * this.walkF * this.walk.speedAt(p);
+    // road crossings: wait for a gap, then block the road while crossing
+    if (!p.crossing && p.cross.length) {
+      const c = p.cross[0];
+      const cp = { x: path[c.i].x + (path[c.i + 1].x - path[c.i].x) * c.at, y: path[c.i].y + (path[c.i + 1].y - path[c.i].y) * c.at };
+      const d = Math.hypot(cp.x - p.x, cp.y - p.y);
+      if (d < 0.42 && this.passedOrAt(p, c)) {
+        const gap = this.roadClear(c.e, c.s);
+        if (!gap && p.crossWait < 0.4) { p.crossWait += DT; return; }
+        p.crossWait = 0;
+        p.crossing = { e: c.e, s: c.s, i: c.i, at: c.at };
+        this.addBlocker(c.e.id, c.s, 1);
+        p.cross.shift();
+      }
+    }
+    if (p.crossing) {
+      budget *= 1.6;
+      const c = p.crossing;
+      const past = p.pi > c.i || (p.pi === c.i && segFrac(path, p) > c.at);
+      const cp = posOnEdge(c.e, c.s);
+      if (past && Math.hypot(cp.x - p.x, cp.y - p.y) > 0.45) {
+        this.addBlocker(c.e.id, c.s, -1);
+        p.crossing = null;
+      }
+    }
+    p.moving = true;
+    while (budget > 0 && p.pi < path.length - 1) {
+      const a = path[p.pi + 1];
+      const dx = a.x - p.x, dy = a.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= budget) { p.x = a.x; p.y = a.y; p.pi++; budget -= d; }
+      else { p.x += (dx / d) * budget; p.y += (dy / d) * budget; budget = 0; }
+    }
+    p.h = this.walk.heightAt(p);
+    if (p.pi >= path.length - 1) {
+      if (p.crossing) { this.addBlocker(p.crossing.e.id, p.crossing.s, -1); p.crossing = null; }
+      p.leg++;
+      this.startLeg(p);
+    }
+  }
+
+  private passedOrAt(p: Person, c: Person['cross'][0]) {
+    return p.pi >= c.i - 1;
+  }
+
+  private roadClear(e: NetEdge, s: number) {
+    for (const l of this.roads.byEdge.get(e.id) ?? []) {
+      const pc = l.dir === 1 ? s : l.len - s;
+      for (const lane of l.lanes) for (const v of lane) {
+        if (v.p < pc && v.p > pc - 0.9 && v.v > 0.5) return false;
+        if (Math.abs(v.p - pc) < v.len) return false;
+      }
+    }
+    return true;
+  }
+
+  private addBlocker(eid: number, s: number, delta: number) {
+    let l = this.blockers.get(eid);
+    if (!l) this.blockers.set(eid, (l = []));
+    let b = l.find((x) => Math.abs(x.s - s) < 0.3);
+    if (!b) { b = { s, n: 0 }; l.push(b); }
+    b.n += delta;
+    if (b.n <= 0) l.splice(l.indexOf(b), 1);
+  }
+
+  // ---------------------------------------------------------------- cars
+
+  private trySpawnCar(p: Person) {
+    const a = this.access.get(p.office.id)!, b = this.access.get(p.home.id)!;
+    const r = route(this.roads, a, b, (l) => !l.carBan && !this.roads.closed(l, this.t));
+    if (!r) {
+      // roads changed under us (closure): walk instead
+      p.legs = [{ k: 'walk', to: p.home.door, key: 'b' + p.home.id }];
+      p.leg = 0; p.mode = 'walk';
+      this.startLeg(p);
+      return;
+    }
+    const link = r.links[0];
+    const lane = this.bestLane(link, r.startP);
+    if (lane < 0) { p.state = 'parkwait'; return; }
+    const v: Veh = {
+      id: this.vid++, type: 'car', link, lane, p: r.startP, v: 0, vmax: VEH.car.vmax * this.carF, len: VEH.car.len, route: r.links, ri: 0, endP: r.endP,
+      waitJ: 0, dwell: 0, color: p.color, x: 0, y: 0, h: 0, ang: 0, alive: true,
+    };
+    insertSorted(link.lanes[lane], v);
+    (v as any).person = p;
+    p.veh = v;
+    p.state = 'drive';
+    this.cars.push(v);
+    this.placeVeh(v);
+  }
+
+  private bestLane(l: Link, p: number) {
+    let best = -1, room = 0;
+    for (let k = 0; k < l.lanes.length; k++) {
+      let r = Infinity;
+      for (const v of l.lanes[k]) r = Math.min(r, Math.abs(v.p - p) - v.len);
+      if (r > room) { room = r; best = k; }
+    }
+    return room > 0.35 ? best : -1;
+  }
+
+  private stepVehicles(g: LinkGraph) {
+    // junction grants first
+    for (const [node, q] of this.queues) {
+      if (!g.junction.has(node) || !q.length) continue;
+      if ((this.busy.get(node) ?? -1) > this.t) continue;
+      for (let i = 0; i < q.length; i++) {
+        const v = q[i];
+        const nl = v.route[v.ri + 1];
+        if (!nl || this.entryRoom(nl) < 0) continue;
+        (v as any).granted = node;
+        q.splice(i, 1);
+        const svc = v.type === 'car' ? 0.035 : v.type === 'bus' ? 0.06 : 0.25;
+        this.busy.set(node, this.t + svc);
+        break;
+      }
+    }
+    for (const l of g.links) {
+      for (const lane of l.lanes) {
+        for (let i = 0; i < lane.length; i++) {
+          const v = lane[i];
+          if ((v as TVeh).atStop) continue;
+          this.moveOnLink(g, v, l, lane, i);
+        }
+      }
+    }
+    // transfers and arrivals
+    for (const l of g.links) {
+      for (const lane of l.lanes) {
+        while (lane.length) {
+          const v = lane[0];
+          const isLast = v.ri >= v.route.length - 1;
+          if (isLast) {
+            if (v.p >= v.endP - 0.01 && !(v as TVeh).run) { lane.shift(); this.finishCar(v); continue; }
+            break;
+          }
+          if (v.p < l.len - 1e-6) break;
+          const nl = v.route[v.ri + 1];
+          const nlane = this.entryLane(nl);
+          if (nlane < 0) { v.p = l.len; break; }
+          lane.shift();
+          v.p -= l.len;
+          v.ri++;
+          v.link = nl;
+          v.lane = nlane;
+          (v as any).granted = undefined;
+          v.waitJ = 0;
+          nl.lanes[nlane].push(v);
+        }
+        for (const v of lane) this.placeVeh(v);
+      }
+    }
+  }
+
+  private entryLane(l: Link) {
+    let best = -1, room = -Infinity;
+    for (let k = 0; k < l.lanes.length; k++) {
+      const lane = l.lanes[k];
+      const last = lane[lane.length - 1];
+      const r = last ? last.p - last.len - MIN_GAP : Infinity;
+      if (r > room) { room = r; best = k; }
+    }
+    return room > 0.05 ? best : -1;
+  }
+
+  private entryRoom(l: Link) {
+    return this.entryLane(l);
+  }
+
+  private moveOnLink(g: LinkGraph, v: Veh, l: Link, lane: Veh[], i: number) {
+    let limit = Infinity; // max position this step
+    if (i > 0) {
+      const lead = lane[i - 1];
+      limit = lead.p - lead.len - MIN_GAP;
+    } else {
+      const isLast = v.ri >= v.route.length - 1;
+      if (isLast) limit = v.endP;
+      else {
+        const nl = v.route[v.ri + 1];
+        const node = l.to;
+        const needGrant = g.junction.has(node) && (v as any).granted !== node;
+        const closed = g.closed(nl, this.t) && v.type === 'car';
+        if (closed) {
+          this.reroute(v, l);
+        }
+        if (needGrant) {
+          if (l.len - v.p < 0.6) {
+            let q = this.queues.get(node);
+            if (!q) this.queues.set(node, (q = []));
+            if (!q.includes(v)) q.push(v);
+          }
+          limit = l.len - 0.05;
+          v.waitJ += v.p > l.len - 0.3 ? DT : 0;
+        } else {
+          const nlane = nl.lanes.reduce((m, ln) => Math.max(m, ln.length ? ln[ln.length - 1].p - ln[ln.length - 1].len - MIN_GAP : 99), -Infinity);
+          limit = l.len + Math.max(-0.05, nlane);
+        }
+      }
+    }
+    // pedestrians on the road ahead
+    const bl = this.blockers.get(l.e.id);
+    if (bl) for (const b of bl) {
+      const pc = l.dir === 1 ? b.s : l.len - b.s;
+      if (pc > v.p + 0.02) limit = Math.min(limit, pc - 0.32);
+    }
+    const gap = limit - v.p;
+    const vt = Math.max(0, Math.min(v.vmax * (l.vmax / SPEED_ROAD_REF(l)), gap / 0.14));
+    const acc = v.type === 'car' ? 9 : v.type === 'bus' ? 5 : 3;
+    v.v += Math.max(-40 * DT, Math.min(acc * DT, vt - v.v));
+    if (v.v < 0) v.v = 0;
+    v.p = Math.min(v.p + v.v * DT, Math.max(v.p, limit));
+    l.vSum += v.v; l.vN++;
+    if (v.type === 'car') this.co2 += v.v * DT;
+    else if (v.type === 'bus') this.co2 += v.v * DT * 2.5;
+  }
+
+  private reroute(v: Veh, l: Link) {
+    const p = (v as any).person as Person | undefined;
+    if (!p) return;
+    const b = this.access.get(p.home.id)!;
+    const r = route(this.roads, { e: l.e, s: l.dir === 1 ? l.len - 0.01 : 0.01 }, b, (x) => !x.carBan && !this.roads.closed(x, this.t));
+    if (r && r.links[0] === l) {
+      v.route = r.links;
+      v.ri = 0;
+      v.endP = r.endP;
+    }
+  }
+
+  private finishCar(v: Veh) {
+    v.alive = false;
+    const p = (v as any).person as Person;
+    this.cars.splice(this.cars.indexOf(v), 1);
+    p.veh = null;
+    this.arrive(p);
+  }
+
+  private placeVeh(v: Veh) {
+    const l = v.link!;
+    const s = l.dir === 1 ? v.p : l.len - v.p;
+    const q = sampleAt(l.e.pts, l.e.cum, Math.max(0, Math.min(l.len, s)));
+    const ang = l.dir === 1 ? q.ang : q.ang + Math.PI;
+    let off: number;
+    if (l.kind === 'highway') off = v.lane === 0 ? 0.36 : 0.15;
+    else if (l.kind === 'rail') off = 0.18;
+    else off = 0.14;
+    // right-hand traffic
+    v.x = q.x - Math.sin(ang) * off;
+    v.y = q.y + Math.cos(ang) * off;
+    v.h = q.h;
+    v.ang = ang;
+  }
+
+  private updateCongestion() {
+    for (const g of [this.roads, this.rails]) for (const l of g.links) {
+      const free = l.len / l.vmax;
+      const avg = l.vN ? l.vSum / l.vN : l.vmax;
+      const target = l.len / Math.max(0.3, avg);
+      l.tt = l.tt * 0.5 + Math.max(free, target) * 0.5;
+      l.vSum = 0; l.vN = 0;
+    }
+  }
+
+  // ---------------------------------------------------------------- transit
+
+  private stepDwell(v: TVeh) {
+    const run = v.run;
+    const visit = run.visits[v.hop];
+    const sid = visit.stop.id;
+    // unload
+    const stay: Person[] = [];
+    for (const p of v.pax) {
+      const leg = p.legs[p.leg];
+      if (leg && leg.k === 'ride' && leg.to === sid) {
+        p.veh = null;
+        p.x = visit.stop.x; p.y = visit.stop.y; p.h = visit.stop.h;
+        p.leg++;
+        this.startLeg(p);
+        v.dwell += 0.01;
+      } else stay.push(p);
+    }
+    v.pax = stay;
+    // load passengers heading somewhere this vehicle reaches before returning
+    const q = this.stopWait.get(sid);
+    if (q && q.length && v.pax.length < v.cap) {
+      const ahead = new Set<number>();
+      for (let s = 1; s < run.visits.length; s++) {
+        const id = run.visits[(v.hop + s) % run.visits.length].stop.id;
+        if (id === sid) break;
+        ahead.add(id);
+      }
+      for (let i = 0; i < q.length && v.pax.length < v.cap; i++) {
+        const p = q[i];
+        const leg = p.legs[p.leg];
+        if (leg && leg.k === 'ride' && leg.line === run.line.id && ahead.has(leg.to)) {
+          q.splice(i--, 1);
+          v.pax.push(p);
+          p.state = 'ride';
+          p.veh = v;
+          v.dwell += 0.015;
+        }
+      }
+    }
+    v.dwell -= DT;
+    if (v.dwell > 0) return;
+    // depart toward the next stop
+    const hop = run.hops[v.hop];
+    v.atStop = false;
+    if (v.type === 'ferry' || v.type === 'plane') { v.fs = 0; return; }
+    const r = hop.route!;
+    const first = r.links[0];
+    const lane = 0;
+    v.route = r.links;
+    v.ri = 0;
+    v.p = r.startP;
+    v.endP = r.endP;
+    v.link = first;
+    v.lane = lane;
+    v.v = 0;
+    insertSorted(first.lanes[lane], v);
+    this.placeVeh(v);
+  }
+
+  /** Called when a lane vehicle of a line reaches its hop end. */
+  private arriveAtStop(v: TVeh) {
+    const run = v.run;
+    v.hop = (v.hop + 1) % run.hops.length;
+    v.atStop = true;
+    v.dwell = DWELL[run.mode];
+    v.v = 0;
+    const s = run.visits[v.hop].stop;
+    void s;
+  }
+
+  private stepFree(v: TVeh) {
+    if (v.atStop) return;
+    const hop = v.run.hops[v.hop];
+    const path = hop.path!, cum = hop.cum!;
+    const L = cum[cum.length - 1];
+    const sp = v.type === 'plane' ? planeSpeed(v.fs, L) * v.vmax : v.vmax * Math.min(1, 0.35 + Math.min(v.fs, L - v.fs) * 0.6);
+    v.fs = Math.min(L, v.fs + sp * DT);
+    const q = sampleAt(path.map((p) => ({ ...p, h: 0 })), cum, v.fs);
+    v.x = q.x; v.y = q.y; v.ang = q.ang;
+    v.h = v.type === 'plane' ? planeAlt(v.fs, L) : 0;
+    v.v = sp;
+    if (v.fs >= L - 1e-6) this.arriveAtStop(v);
+  }
+
+  // hook lane vehicles of lines into stop arrival
+  private checkLineArrivals() {
+    for (const run of this.runs) for (const v of run.vehicles) {
+      if (v.atStop || !v.link || v.type === 'ferry' || v.type === 'plane') continue;
+      if (v.ri >= v.route.length - 1 && v.p >= v.endP - 0.02) {
+        const lane = v.link.lanes[v.lane];
+        const i = lane.indexOf(v);
+        if (i >= 0) lane.splice(i, 1);
+        v.link = null;
+        this.arriveAtStop(v);
+      }
+    }
+  }
+
+  tick() {
+    this.step();
+    this.checkLineArrivals();
+  }
+
+  // ---------------------------------------------------------------- results
+
+  stats(): SimStats {
+    let home = 0, late = 0, stuck = 0, walk = 0, car = 0, transit = 0, trip = 0;
+    for (const p of this.people) {
+      if (p.state === 'home') {
+        home++;
+        if (p.arrived > DEADLINE) late++;
+        trip += p.arrived - p.depart;
+      }
+      if (p.state === 'stuck') stuck++;
+      if (p.mode === 'walk') walk++;
+      else if (p.mode === 'car') car++;
+      else if (p.mode === 'transit') transit++;
+    }
+    return { home, late, stuck, total: this.people.length, byMode: { walk, car, transit }, co2: this.co2, avgTrip: home ? trip / home : 0 };
+  }
+
+  onTime() {
+    return this.people.filter((p) => p.state === 'home' && p.arrived <= DEADLINE).length;
+  }
+
+  /** Run headless to the end. */
+  runToEnd(maxT = END_TIME) {
+    while (!this.done && this.t < maxT) this.tick();
+    return this.stats();
+  }
+
+  lineProblems() {
+    return this.runs.filter((r) => !r.ok).map((r) => ({ line: r.line, problem: r.problem }));
+  }
+}
+
+/** Road point a building's cars use: nearest ground road within ACCESS_R of the footprint. */
+export function buildingAccess(plan: Plan, b: Building): EdgePos | null {
+  let best: EdgePos | null = null, bd = ACCESS_R;
+  for (const e of plan.net.edges.values()) {
+    if (e.kind !== 'road') continue;
+    for (let i = 0; i < e.pts.length; i++) {
+      const p = e.pts[i];
+      if (p.h > 0.05 || (e.tunnel && e.tunnel[i])) continue;
+      const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.d));
+      const d = Math.hypot(dx, dy);
+      if (d < bd) { bd = d; best = { e, s: e.cum[i] }; }
+    }
+  }
+  return best;
+}
+
+function SPEED_ROAD_REF(l: Link) {
+  return l.kind === 'highway' ? 3.6 : l.kind === 'rail' ? l.vmax : 3.6;
+}
+
+function insertSorted(lane: Veh[], v: Veh) {
+  let i = 0;
+  while (i < lane.length && lane[i].p > v.p) i++;
+  lane.splice(i, 0, v);
+}
+
+function segFrac(path: Pt[], p: Pt & { pi: number }) {
+  const a = path[p.pi], b = path[p.pi + 1];
+  if (!b) return 1;
+  const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return Math.hypot(p.x - a.x, p.y - a.y) / L;
+}
+
+function posOnEdge(e: NetEdge, s: number) {
+  const q = sampleAt(e.pts, e.cum, s);
+  return { x: q.x, y: q.y };
+}
+
+function routeLen(r: Route) {
+  let L = 0;
+  r.links.forEach((l, i) => {
+    const a = i === 0 ? r.startP : 0, b = i === r.links.length - 1 ? r.endP : l.len;
+    L += Math.max(0, b - a);
+  });
+  return L;
+}
+
+function planeSpeed(s: number, L: number) {
+  const ramp = Math.min(s, L - s);
+  return Math.max(0.12, Math.min(1, ramp / 4));
+}
+function planeAlt(s: number, L: number) {
+  const ramp = Math.min(s, L - s);
+  return Math.max(0, Math.min(5, (ramp - 1) * 0.8));
+}
+
+export function stopName(plan: Plan, s: Stop) {
+  const same = [...plan.stops.values()].filter((x) => x.kind === s.kind);
+  const i = same.indexOf(s);
+  const label = s.kind === 'bus' ? 'Stop' : s.kind === 'station' ? 'Station' : s.kind === 'pier' ? 'Pier' : 'Airport';
+  return `${label} ${String.fromCharCode(65 + (i % 26))}`;
+}
+
+/** Ferry path between two piers over water tiles (A* on a 2x grid). */
+export function waterPath(world: World, a: Stop, b: Stop): Pt[] | null {
+  const R = 2, gw = world.W * R, gh = world.H * R;
+  const water = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < gw && cy < gh && world.tile((cx + 0.5) / R, (cy + 0.5) / R) === T.Water;
+  const nearestWater = (p: Pt) => {
+    let best = -1, bd = 1e9;
+    const cx = Math.floor(p.x * R), cy = Math.floor(p.y * R);
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      if (!water(cx + dx, cy + dy)) continue;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = (cy + dy) * gw + cx + dx; }
+    }
+    return best;
+  };
+  const s = nearestWater(a), g = nearestWater(b);
+  if (s < 0 || g < 0) return null;
+  const dist = new Float32Array(gw * gh).fill(Infinity);
+  const prev = new Int32Array(gw * gh).fill(-1);
+  const heap = new MinHeap();
+  dist[s] = 0;
+  heap.push(s, 0);
+  const gx = g % gw, gy = (g / gw) | 0;
+  while (heap.size) {
+    const [k] = heap.pop();
+    if (k === g) break;
+    const cx = k % gw, cy = (k / gw) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const x = cx + dx, y = cy + dy;
+      if (!water(x, y)) continue;
+      if (dx && dy && (!water(cx + dx, cy) || !water(cx, cy + dy))) continue;
+      // keep off the banks where possible
+      let bank = 0;
+      for (const [ex, ey] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!water(x + ex, y + ey)) bank = 0.6;
+      const j = y * gw + x;
+      const nd = dist[k] + (dx && dy ? 1.414 : 1) + bank;
+      if (nd < dist[j]) {
+        dist[j] = nd;
+        prev[j] = k;
+        heap.push(j, nd + Math.hypot(x - gx, y - gy));
+      }
+    }
+  }
+  if (!isFinite(dist[g])) return null;
+  const cells: Pt[] = [];
+  for (let k = g; k >= 0; k = prev[k]) cells.push({ x: ((k % gw) + 0.5) / R, y: (((k / gw) | 0) + 0.5) / R });
+  cells.reverse();
+  const pts: Pt[] = [{ x: a.x, y: a.y }, ...cells.filter((_, i) => i % 2 === 0 || i === cells.length - 1), { x: b.x, y: b.y }];
+  return smoothPts(pts);
+}
+
+function smoothPts(p: Pt[]): Pt[] {
+  if (p.length < 3) return p;
+  let cur = p;
+  for (let it = 0; it < 2; it++) {
+    const out: Pt[] = [cur[0]];
+    for (let i = 1; i < cur.length - 1; i++) out.push({ x: (cur[i - 1].x + cur[i].x * 2 + cur[i + 1].x) / 4, y: (cur[i - 1].y + cur[i].y * 2 + cur[i + 1].y) / 4 });
+    out.push(cur[cur.length - 1]);
+    cur = out;
+  }
+  return cur;
+}
+
+export type { Zone };
