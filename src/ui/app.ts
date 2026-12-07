@@ -1,0 +1,645 @@
+import { Renderer } from '../render/renderer';
+import { Game, RunResult } from '../game/game';
+import { LevelDef, ToolId, applySteps, planFromJSON, VEHICLE_COST } from '../game/level';
+import { LEVELS, CHAPTERS, levelById } from '../game/levels';
+import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
+import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
+import { audio, sfx } from '../audio';
+import { fmtTime, fmtMoney } from '../util';
+import { LINE_COLORS } from '../sim/plan';
+import { DEADLINE } from '../sim/sim';
+import { STOP_COST, BASE_COST } from '../sim/build';
+import { thumbnail } from './thumb';
+
+type Screen = 'menu' | 'picker' | 'game';
+
+const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; desc: string }> = {
+  road: { name: 'Road', icon: 'road', key: '', desc: 'Two-lane street. Cars and buses. People can cross it.' },
+  highway: { name: 'Highway', icon: 'highway', key: '', desc: 'Fast, two lanes each way. People cannot cross it.' },
+  rail: { name: 'Rail', icon: 'rail', key: '', desc: 'Double track for trains. Must cross roads by bridge.' },
+  path: { name: 'Path', icon: 'path', key: '', desc: 'Footpath. People walk faster on it. Cheap and green.' },
+  bus: { name: 'Bus stop', icon: 'bus', key: '', desc: 'Place on a ground road. Connect stops with the Lines tool.' },
+  station: { name: 'Station', icon: 'station', key: '', desc: 'Place on a straight, level rail line.' },
+  pier: { name: 'Pier', icon: 'pier', key: '', desc: 'Place on the shore. Ferries sail between piers.' },
+  airport: { name: 'Airport', icon: 'airport', key: '', desc: 'Needs a clear 3×2 area. Planes fly between airports.' },
+  line: { name: 'Lines', icon: 'line', key: 'L', desc: 'Click stops in order to create a transit line.' },
+  erase: { name: 'Erase', icon: 'erase', key: 'X', desc: 'Drag to remove. Right-drag erases with any tool.' },
+};
+const TOOL_ORDER: ToolId[] = ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport', 'line', 'erase'];
+
+export class App {
+  canvas: HTMLCanvasElement;
+  r: Renderer;
+  game: Game | null = null;
+  demo: Game | null = null;
+  screen: Screen = 'menu';
+  ui: HTMLElement;
+  tipEl: HTMLElement;
+  toasts: HTMLElement;
+  last = performance.now();
+  fps = 60;
+  fpsEl: HTMLElement | null = null;
+  pickerChapter = 1;
+  modalOpen = false;
+  private demoT = 0;
+
+  constructor() {
+    this.canvas = document.getElementById('game') as HTMLCanvasElement;
+    this.r = new Renderer(this.canvas);
+    this.ui = document.getElementById('ui')!;
+    this.tipEl = document.getElementById('tip')!;
+    this.toasts = document.getElementById('toasts')!;
+    this.resize();
+    addEventListener('resize', () => this.resize());
+    this.bindInput();
+    audio.settings.music = save.settings.music;
+    audio.settings.sfx = save.settings.sfx;
+    // a click anywhere unlocks audio
+    const unlock = () => { audio.init(); audio.resume(); audio.startMusic(); removeEventListener('pointerdown', unlock); };
+    addEventListener('pointerdown', unlock);
+    this.showMenu();
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  resize() {
+    this.r.resize(innerWidth, innerHeight, devicePixelRatio || 1);
+  }
+
+  // ------------------------------------------------------------------ loop
+
+  loop(t: number) {
+    const dt = Math.min(0.1, (t - this.last) / 1000);
+    this.last = t;
+    this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    const g = this.game ?? this.demo;
+    if (g) {
+      if (g === this.demo) this.updateDemo(dt);
+      g.update(dt);
+      g.render();
+    }
+    if (this.fpsEl) this.fpsEl.textContent = `${Math.round(this.fps)} fps`;
+    requestAnimationFrame((tt) => this.loop(tt));
+  }
+
+  private updateDemo(dt: number) {
+    const d = this.demo!;
+    this.demoT += dt;
+    // slow orbit-like drift over the showcase town
+    const { W, H } = d.world;
+    d.camTarget.x = W / 2 + Math.sin(this.demoT * 0.05) * W * 0.18;
+    d.camTarget.y = H / 2 + Math.cos(this.demoT * 0.04) * H * 0.18;
+    if (d.phase !== 'run') d.start();
+    if (d.sim && d.sim.done) { d.stopRun(); d.start(); }
+  }
+
+  // ------------------------------------------------------------------ input
+
+  private bindInput() {
+    const c = this.canvas;
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('pointerdown', (e) => { if (this.game && !this.modalOpen) { c.setPointerCapture(e.pointerId); this.game.pointerDown(e); } });
+    c.addEventListener('pointermove', (e) => { if (this.game) { this.game.mouse.inside = true; if (!this.modalOpen) this.game.pointerMove(e); } });
+    c.addEventListener('pointerup', (e) => { if (this.game && !this.modalOpen) this.game.pointerUp(e); });
+    c.addEventListener('pointerleave', () => { if (this.game) { this.game.mouse.inside = false; this.tip(0, 0, null); } });
+    c.addEventListener('wheel', (e) => { if (this.game && !this.modalOpen) { e.preventDefault(); this.game.zoomAt(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY); } }, { passive: false });
+    addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement) return;
+      if (this.modalOpen) {
+        if (e.key === 'Escape') this.closeTopModal();
+        return;
+      }
+      if (!this.game) return;
+      if (e.key === ' ' && !e.repeat) {
+        e.preventDefault();
+        if (this.game.phase === 'build') this.tryStart();
+        else if (this.game.phase === 'run') { this.game.paused = !this.game.paused; this.refreshHud(); }
+        return;
+      }
+      if (e.key === 'Escape' && !this.game.anchor && !this.game.lineDraft && !this.game.stroke) { this.pauseMenu(); return; }
+      this.game.keyDown(e);
+    });
+    addEventListener('keyup', (e) => this.game?.keyUp(e));
+    addEventListener('blur', () => this.game?.keys.clear());
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  private fade(fn: () => void) {
+    const f = document.createElement('div');
+    f.className = 'fade-black';
+    document.body.appendChild(f);
+    requestAnimationFrame(() => f.classList.add('on'));
+    setTimeout(() => {
+      fn();
+      f.classList.remove('on');
+      setTimeout(() => f.remove(), 300);
+    }, 270);
+  }
+
+  tip(x: number, y: number, html: string | null, bad = false) {
+    if (!html) { this.tipEl.classList.add('hidden'); return; }
+    this.tipEl.classList.remove('hidden');
+    this.tipEl.classList.toggle('bad', bad);
+    this.tipEl.innerHTML = html;
+    this.tipEl.style.left = `${x}px`;
+    this.tipEl.style.top = `${y}px`;
+  }
+
+  toast(msg: string, kind: 'info' | 'bad' = 'info') {
+    if ([...this.toasts.children].some((c) => c.textContent === msg)) return;
+    const t = document.createElement('div');
+    t.className = 'panel toast';
+    if (kind === 'bad') t.style.color = 'var(--bad-d)';
+    t.textContent = msg;
+    this.toasts.appendChild(t);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, 2200);
+    while (this.toasts.children.length > 3) this.toasts.firstChild!.remove();
+  }
+
+  private modal(html: string, cls = 'modal'): HTMLElement {
+    const w = document.createElement('div');
+    w.className = 'modal-wrap';
+    w.innerHTML = `<div class="panel ${cls}">${html}</div>`;
+    this.ui.appendChild(w);
+    this.modalOpen = true;
+    sfx('open');
+    this.tip(0, 0, null);
+    return w;
+  }
+  private closeModal(w: HTMLElement) {
+    w.remove();
+    this.modalOpen = !!this.ui.querySelector('.modal-wrap');
+    sfx('close');
+  }
+  private closeTopModal() {
+    const all = this.ui.querySelectorAll('.modal-wrap');
+    const top = all[all.length - 1] as HTMLElement | undefined;
+    if (top && !top.dataset.sticky) this.closeModal(top);
+  }
+
+  private bindButtons(root: HTMLElement) {
+    root.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('mouseenter', () => sfx('hover'));
+      b.addEventListener('click', () => sfx('click'));
+    });
+  }
+
+  // ------------------------------------------------------------------ menu
+
+  showMenu() {
+    this.screen = 'menu';
+    this.game = null;
+    this.ui.innerHTML = '';
+    if (!this.demo) {
+      const def = LEVELS[0];
+      const d = new Game(def, this.r, { changed() {}, tick() {}, finished() {}, toast() {}, tip() {} });
+      applySteps(d.world, d.plan, def, def.solution);
+      d.world.net = d.plan.net;
+      this.r.world.net = d.plan.net;
+      this.r.networkChanged();
+      d.camTarget.scale = Math.max(2, d.camTarget.scale + 1);
+      d.speed = 1;
+      this.demo = d;
+    } else {
+      this.r.setWorld(this.demo.world);
+      this.r.networkChanged();
+    }
+    const el = document.createElement('div');
+    el.className = 'screen menu';
+    el.innerHTML = `
+      <div class="logo">City<span>Planner</span></div>
+      <div class="tagline">Get everyone home by 6:30.</div>
+      <div class="menu-buttons">
+        <button class="btn primary big" data-a="play">${pixImg('play', '#fff', 4)} Play</button>
+        <button class="btn big" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
+        <button class="btn big" data-a="credits">${pixImg('info', '#24324a', 3)} Credits</button>
+      </div>
+      <div class="menu-foot">${rank()} · ${totalStars()} ${pixImg('star', '#f6b93b', 2)}</div>`;
+    this.ui.appendChild(el);
+    this.bindButtons(el);
+    el.querySelector('[data-a=play]')!.addEventListener('click', () => this.fade(() => this.showPicker()));
+    el.querySelector('[data-a=settings]')!.addEventListener('click', () => this.settings());
+    el.querySelector('[data-a=credits]')!.addEventListener('click', () => this.credits());
+  }
+
+  // ------------------------------------------------------------------ picker
+
+  showPicker(chapter?: number) {
+    this.screen = 'picker';
+    if (this.game) { this.game = null; this.showMenuBackground(); }
+    this.ui.innerHTML = '';
+    const firstOpen = LEVELS.filter((l) => unlocked(l.id) && !save.levels[l.id]?.done)[0];
+    if (chapter) this.pickerChapter = chapter;
+    else if (firstOpen) this.pickerChapter = firstOpen.chapter;
+    const el = document.createElement('div');
+    el.className = 'screen';
+    const stars = totalStars();
+    const nr = nextRank(stars);
+    el.innerHTML = `<div class="panel picker">
+      <div class="picker-head">
+        <button class="btn small" data-a="back">${pixImg('back', '#24324a', 3)}</button>
+        <h2>Choose a city</h2>
+        <div class="career">${rank(stars)} <span style="opacity:.6">·</span> ${stars} ${pixImg('star', '#f6b93b', 2)}${nr ? `<span style="font-size:13px;opacity:.7">&nbsp;${nr.at - stars} to ${nr.name}</span>` : ''}</div>
+      </div>
+      <div class="chapters">${CHAPTERS.map((c) => {
+        const ls = LEVELS.filter((l) => l.chapter === c.id);
+        const open = ls.some((l) => unlocked(l.id));
+        const got = ls.reduce((s, l) => s + (save.levels[l.id]?.stars ?? 0), 0);
+        return `<button class="chapter-tab ${c.id === this.pickerChapter ? 'on' : ''} ${open ? '' : 'locked'}" data-ch="${c.id}">${open ? '' : pixImg('lock', 'currentColor', 2)}${c.id}. ${c.name} <span style="opacity:.7;font-size:13px">${got}/${ls.length * 3}</span></button>`;
+      }).join('')}</div>
+      <p class="chapter-desc">${CHAPTERS[this.pickerChapter - 1].desc}</p>
+      <div class="levels"></div>
+    </div>`;
+    this.ui.appendChild(el);
+    const grid = el.querySelector('.levels')!;
+    for (const l of LEVELS.filter((x) => x.chapter === this.pickerChapter)) {
+      const open = unlocked(l.id);
+      const p = save.levels[l.id];
+      const b = document.createElement('button');
+      b.className = `lvl ${open ? '' : 'locked'}`;
+      const isNew = open && !p?.done;
+      b.innerHTML = `<div class="thumb"><span class="n">${l.id}</span>${isNew ? '<span class="badge">NEW</span>' : ''}${open ? '' : `<div class="lockico">${pixImg('lock', '#fff', 5)}</div>`}</div>
+        <div class="t">${l.name}</div>
+        <div class="s">${[1, 2, 3].map((i) => `<img class="pix ${p && p.stars >= i ? '' : 'off'}" src="${pixIcon('star', '#f6b93b', 3)}">`).join('')}</div>`;
+      const th = b.querySelector('.thumb') as HTMLElement;
+      requestAnimationFrame(() => { th.style.backgroundImage = `url(${thumbnail(l)})`; });
+      if (open) b.addEventListener('click', () => { sfx('click'); this.fade(() => this.startLevel(l)); });
+      else b.addEventListener('click', () => { sfx('invalid'); this.toast('Clear an earlier level to unlock this one'); });
+      b.addEventListener('mouseenter', () => sfx('hover'));
+      grid.appendChild(b);
+    }
+    this.bindButtons(el.querySelector('.picker-head') as HTMLElement);
+    el.querySelector('[data-a=back]')!.addEventListener('click', () => this.fade(() => this.showMenu()));
+    el.querySelectorAll('.chapter-tab').forEach((t) => t.addEventListener('click', () => {
+      const ch = +(t as HTMLElement).dataset.ch!;
+      if (t.classList.contains('locked')) { sfx('invalid'); this.toast('Clear earlier levels to open this chapter'); return; }
+      sfx('click');
+      this.showPicker(ch);
+    }));
+  }
+
+  private showMenuBackground() {
+    if (this.demo) { this.r.setWorld(this.demo.world); this.r.networkChanged(); }
+  }
+
+  // ------------------------------------------------------------------ level
+
+  startLevel(def: LevelDef, keepDesign = true) {
+    this.screen = 'game';
+    this.ui.innerHTML = '';
+    const savedJ = keepDesign ? save.designs[def.id] : undefined;
+    let saved = undefined;
+    if (savedJ) { try { saved = planFromJSON(savedJ); } catch { saved = undefined; } }
+    this.game = new Game(def, this.r, {
+      changed: () => this.refreshHud(),
+      tick: () => this.refreshClock(),
+      finished: (r) => this.finished(r),
+      toast: (m, k) => this.toast(m, k),
+      tip: (x, y, h, b) => this.tip(x, y, h, b),
+    }, saved);
+    this.buildHud();
+    this.briefing(def);
+  }
+
+  private buildHud() {
+    const g = this.game!;
+    const def = g.def;
+    const ui = this.ui;
+    ui.innerHTML = `
+      <div id="hud-top">
+        <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM</div></div>
+        <div class="spacer"></div>
+        <div class="panel chip clock"><div class="row"><div class="time"></div><div class="home"></div></div><div class="bar"><div class="fill t"></div></div><div class="bar"><div class="fill home h"></div></div></div>
+        <div class="panel chip budget"><div class="row"><div class="spent"></div><div class="of">of ${fmtMoney(def.budget)}</div></div>
+          <div class="bar"><div class="fill b"></div><div class="mark" style="left:${(def.star3 / def.budget) * 100}%"></div><div class="mark" style="left:${(def.star2 / def.budget) * 100}%"></div></div>
+          <div class="stars"><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star3)}</span><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star2)}</span></div>
+          <div class="extra"></div></div>
+        <button class="btn icon-btn" data-a="menu" title="Menu (Esc)">${pixImg('gear', '#24324a', 4)}</button>
+      </div>
+      <div id="side"><div class="panel lines hidden"></div><div class="panel undo"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', '#24324a', 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', '#24324a', 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', '#24324a', 3)}</button></div></div>
+      <div id="toolbar"></div>
+      <div id="go"></div>
+      ${save.settings.showFps ? '<div id="fps" style="position:fixed;left:8px;top:110px;color:#fff;font-weight:800;text-shadow:0 1px 2px #000"></div>' : ''}`;
+    this.fpsEl = ui.querySelector('#fps');
+    ui.querySelector('[data-a=menu]')!.addEventListener('click', () => this.pauseMenu());
+    ui.querySelector('[data-a=undo]')!.addEventListener('click', () => g.undo());
+    ui.querySelector('[data-a=redo]')!.addEventListener('click', () => g.redo());
+    ui.querySelector('[data-a=info]')!.addEventListener('click', () => this.briefing(def));
+    this.bindButtons(ui.querySelector('#hud-top') as HTMLElement);
+    this.refreshHud();
+    this.refreshClock();
+  }
+
+  private workerCount(def: LevelDef) {
+    return def.buildings.reduce((s, b) => s + (b[0] === 'office' || b[0] === 'tower' ? b[5] : 0), 0) + (def.events ?? []).reduce((s, e) => s + e.workers, 0);
+  }
+
+  refreshHud() {
+    const g = this.game;
+    if (!g) return;
+    const def = g.def;
+    const cost = g.cost();
+    const q = (s: string) => this.ui.querySelector(s) as HTMLElement | null;
+    const spent = q('.budget .spent');
+    if (spent) spent.textContent = fmtMoney(cost);
+    const bf = q('.budget .fill.b');
+    if (bf) { bf.style.width = `${Math.min(100, (cost / def.budget) * 100)}%`; bf.classList.toggle('over', cost > def.budget); }
+    const extra = q('.budget .extra');
+    if (extra) {
+      const parts: string[] = [];
+      if (def.maxTrees !== undefined) parts.push(`${pixImg('leaf', '#26a37a', 2)} Trees cut ${g.treesCut()}/${def.maxTrees}`);
+      if (def.limits?.stops !== undefined) parts.push(`Stops ${g.stopsUsed()}/${def.limits.stops}`);
+      if (def.limits?.vehicles !== undefined) parts.push(`Vehicles ${g.vehiclesUsed()}/${def.limits.vehicles}`);
+      if (def.limits?.lines !== undefined) parts.push(`Lines ${g.plan.lines.size}/${def.limits.lines}`);
+      for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) parts.push(`${cap(k)} ${g.tilesUsed(k as any).toFixed(0)}/${v} tiles`);
+      extra.innerHTML = parts.map((p) => `<div style="font-size:12px;font-weight:800;color:var(--ink-soft);display:flex;gap:4px;align-items:center">${p}</div>`).join('');
+    }
+    this.renderToolbar();
+    this.renderGo();
+    this.renderLines();
+    if (g.phase === 'build') {
+      save.designs[def.id] = g.plan.toJSON() as any;
+      persist();
+    }
+  }
+
+  private renderToolbar() {
+    const g = this.game!;
+    const tb = this.ui.querySelector('#toolbar') as HTMLElement;
+    if (!tb) return;
+    if (g.phase !== 'build') { tb.innerHTML = ''; return; }
+    const tools = TOOL_ORDER.filter((t) => g.def.tools.includes(t));
+    let num = 0;
+    const html = tools.map((t, i) => {
+      const info = TOOL_INFO[t];
+      const key = info.key || String(++num);
+      const sepBefore = i > 0 && ((['bus', 'station', 'pier', 'airport'].includes(t) && !['bus', 'station', 'pier', 'airport'].includes(tools[i - 1])) || t === 'line' || t === 'erase' && tools[i - 1] !== 'line');
+      const price = STOP_COST[t as keyof typeof STOP_COST] ?? (BASE_COST as any)[t];
+      return `${sepBefore ? '<div class="sep"></div>' : ''}<button class="tool ${g.tool === t ? 'active' : ''}" data-t="${t}" title="${info.desc}${price ? ` · ${fmtMoney(price)}${BASE_COST[t as keyof typeof BASE_COST] ? ' per tile' : ''}` : ''}"><span class="key">${key}</span><img src="${toolIcon(info.icon, 2)}"><span class="name">${info.name}</span></button>`;
+    }).join('');
+    const raised = g.def.features?.includes('raised');
+    tb.innerHTML = `${raised ? `<div class="panel level-toggle"><button class="${g.raised ? '' : 'on'}" data-l="0">Ground</button><button class="${g.raised ? 'on' : ''}" data-l="1">Raised</button><div class="hint">Q to switch</div></div>` : ''}<div class="panel tools">${html}</div>`;
+    tb.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => g.setTool((b as HTMLElement).dataset.t as ToolId)));
+    tb.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { if ((+(b as HTMLElement).dataset.l! === 1) !== g.raised) g.toggleRaised(); }));
+    tb.querySelectorAll('button').forEach((b) => b.addEventListener('mouseenter', () => sfx('hover')));
+  }
+
+  private renderGo() {
+    const g = this.game!;
+    const go = this.ui.querySelector('#go') as HTMLElement;
+    if (!go) return;
+    if (g.phase === 'build') {
+      go.innerHTML = `<button class="btn primary big" data-a="start">${pixImg('play', '#fff', 4)} Start rush hour</button>`;
+      go.querySelector('[data-a=start]')!.addEventListener('click', () => this.tryStart());
+    } else if (g.phase === 'run') {
+      const sp = g.paused ? 0 : g.speed;
+      go.innerHTML = `<div class="panel speed">
+        <button class="${sp === 0 ? 'on' : ''}" data-s="0" title="Pause (Space)">${pixImg('pause', sp === 0 ? '#fff' : '#24324a', 3)}</button>
+        <button class="${sp === 1 ? 'on' : ''}" data-s="1" title="Normal speed">${pixImg('play', sp === 1 ? '#fff' : '#24324a', 3)}</button>
+        <button class="${sp === 3 ? 'on' : ''}" data-s="3" title="Fast">${pixImg('ff', sp === 3 ? '#fff' : '#24324a', 3)}</button>
+        <button class="${sp === 8 ? 'on' : ''}" data-s="8" title="Fastest">${pixImg('fff', sp === 8 ? '#fff' : '#24324a', 3)}</button></div>
+        <button class="btn" data-a="stop">${pixImg('stop', '#24324a', 2)} Back to building</button>`;
+      go.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
+        const s = +(b as HTMLElement).dataset.s!;
+        if (s === 0) g.paused = true; else { g.paused = false; g.speed = s; }
+        sfx('click');
+        this.renderGo();
+      }));
+      go.querySelector('[data-a=stop]')!.addEventListener('click', () => { sfx('click'); g.stopRun(); });
+    } else go.innerHTML = '';
+  }
+
+  private renderLines() {
+    const g = this.game!;
+    const el = this.ui.querySelector('.lines') as HTMLElement;
+    if (!el) return;
+    const lines = [...g.plan.lines.values()];
+    const hasTransit = g.def.tools.includes('line');
+    if (!hasTransit || (!lines.length && g.phase !== 'build')) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const runs = g.runs;
+    const canIC = g.def.features?.includes('intercity');
+    el.innerHTML = `<h4>Transit lines <span style="font-size:12px;color:var(--ink-soft)">${lines.length ? '' : 'none yet'}</span></h4>` + (lines.length ? lines.map((l) => {
+      const run = runs.find((r) => r.line.id === l.id);
+      const bad = run && !run.ok;
+      const name = l.mode === 'bus' ? 'Bus' : l.mode === 'train' ? 'Train' : l.mode === 'intercity' ? 'Intercity' : l.mode === 'ferry' ? 'Ferry' : 'Flight';
+      const loop = l.stops.length > 2 && l.stops[0] === l.stops[l.stops.length - 1];
+      const n = loop ? l.stops.length - 1 : l.stops.length;
+      return `<div class="line-row ${bad ? 'bad' : ''}" title="${bad ? 'Line ' + run!.problem : ''}"><div class="sw" style="background:${LINE_COLORS[l.color % LINE_COLORS.length]}"></div>
+        <div class="nm">${name} · ${n} stops${loop ? ' · loop' : ''}${bad ? `<div style="color:var(--bad);font-size:12px">${run!.problem}</div>` : ''}${l.mode === 'train' && canIC ? `<div><a data-ic="${l.id}" style="font-size:12px;color:var(--blue);cursor:pointer">Upgrade to intercity</a></div>` : ''}</div>
+        ${g.phase === 'build' && !l.locked ? `<div class="veh"><button data-v="${l.id}" data-d="-1">${pixImg('minus', '#24324a', 2)}</button><span title="${fmtMoney(VEHICLE_COST[l.mode])} each">${l.vehicles}</span><button data-v="${l.id}" data-d="1">${pixImg('plus', '#24324a', 2)}</button><button data-del="${l.id}" title="Delete line">${pixImg('cross', '#b63b33', 2)}</button></div>` : `<div class="veh">${l.vehicles}</div>`}</div>`;
+    }).join('') : `<div style="font-size:13px;font-weight:700;color:var(--ink-soft)">Place stops, then use the Lines tool (L) and click them in order.</div>`);
+    el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => g.setVehicles(+(b as HTMLElement).dataset.v!, +(b as HTMLElement).dataset.d!)));
+    el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => g.deleteLine(+(b as HTMLElement).dataset.del!)));
+    el.querySelectorAll('[data-ic]').forEach((b) => b.addEventListener('click', () => g.setLineMode(+(b as HTMLElement).dataset.ic!, 'intercity')));
+  }
+
+  refreshClock() {
+    const g = this.game;
+    if (!g) return;
+    const t = g.tod();
+    const q = (s: string) => this.ui.querySelector(s) as HTMLElement | null;
+    const time = q('.clock .time');
+    if (time) time.innerHTML = `${fmtTime(t)}<span class="ampm">PM</span>`;
+    const tf = q('.clock .fill.t');
+    if (tf) tf.style.width = `${Math.min(100, (t / DEADLINE) * 100)}%`;
+    const total = this.workerCount(g.def);
+    const home = g.sim ? g.sim.people.filter((p) => p.state === 'home').length : 0;
+    const he = q('.clock .home');
+    if (he) he.innerHTML = `${pixImg('person', '#24324a', 3)} ${home}/${total}`;
+    const hf = q('.clock .fill.h');
+    if (hf) hf.style.width = `${(home / Math.max(1, total)) * 100}%`;
+  }
+
+  // ------------------------------------------------------------------ modals
+
+  briefing(def: LevelDef) {
+    const g = this.game!;
+    const rules: string[] = [];
+    const ic = (name: string, col = '#24324a') => `<span class="ico">${pixImg(name, col, 3)}</span>`;
+    rules.push(`<li>${ic('person')} ${this.workerCount(def)} workers leave work from 5:00 PM</li>`);
+    rules.push(`<li>${ic('car')} ${def.carShare >= 1 ? 'Everyone owns a car' : def.carShare <= 0 ? 'Nobody owns a car' : `${Math.round(def.carShare * 100)}% of workers own a car`}</li>`);
+    rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
+    if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
+    if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${def.maxCo2}</li>`);
+    if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
+    for (const z of def.zones ?? []) {
+      if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roadworks close the orange area from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to ?? 90)} PM</li>`);
+      if (z.rule === 'noCars') rules.push(`<li>${ic('car', '#3b82f6')} No cars in the blue zone (buses allowed)</li>`);
+      if (z.rule === 'noRaised') rules.push(`<li>${ic('warn', '#7c4dff')} No raised structures in the purple zone</li>`);
+      if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
+    }
+    for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);
+    if (def.limits?.stops !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.stops} stops</li>`);
+    if (def.limits?.lines !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.lines} transit lines</li>`);
+    if (def.limits?.vehicles !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.vehicles} vehicles</li>`);
+    for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${v} tiles of ${k}</li>`);
+    for (const n of def.newThings ?? []) rules.push(`<li class="new">${ic('star', '#f28c38')} ${n}<span class="tag">NEW</span></li>`);
+    const tools = TOOL_ORDER.filter((t) => def.tools.includes(t) && t !== 'erase');
+    const feats = (def.features ?? []).map((f) => f === 'raised' ? 'Raised lines (Q)' : f === 'tunnel' ? 'Tunnels through mountains' : 'Intercity trains');
+    const w = this.modal(`<div class="kicker">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
+      <ul class="rules">${rules.join('')}</ul>
+      <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>
+      ${def.hints?.length ? `<p style="font-size:14px;margin-top:14px">${def.hints.map((h) => `• ${h}`).join('<br>')}</p>` : ''}
+      <div class="actions"><button class="btn" data-a="levels">Level select</button>${save.designs[def.id] && (save.designs[def.id].edges.length || save.designs[def.id].stops.length) ? '<button class="btn" data-a="reset">Start over</button>' : ''}<button class="btn primary" data-a="go">Let's build ${pixImg('play', '#fff', 3)}</button></div>`);
+    this.bindButtons(w);
+    w.querySelector('[data-a=go]')!.addEventListener('click', () => this.closeModal(w));
+    w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
+    w.querySelector('[data-a=reset]')?.addEventListener('click', () => {
+      delete save.designs[def.id];
+      persist();
+      this.closeModal(w);
+      this.startLevel(def, false);
+    });
+    void g;
+  }
+
+  tryStart() {
+    const g = this.game!;
+    if (g.phase !== 'build') return;
+    if (g.cost() > g.def.budget) { this.toast('Over budget: remove something first', 'bad'); sfx('invalid'); return; }
+    const sim = g.makeSim();
+    const lost = sim.unreachable().length;
+    const problems = sim.lineProblems();
+    if (lost || problems.length) {
+      const w = this.modal(`<div class="kicker">Before you start</div><h2>Are you sure?</h2>
+        ${lost ? `<p>${pixImg('warn', '#e0534a', 3)} <b>${lost}</b> ${lost === 1 ? 'worker has' : 'workers have'} no way home at all with this design.</p>` : ''}
+        ${problems.map((p) => `<p>${pixImg('warn', '#e0534a', 3)} A ${p.line.mode} line ${p.problem}.</p>`).join('')}
+        <div class="actions"><button class="btn" data-a="back">Keep building</button><button class="btn primary" data-a="go">Start anyway</button></div>`);
+      this.bindButtons(w);
+      w.querySelector('[data-a=back]')!.addEventListener('click', () => this.closeModal(w));
+      w.querySelector('[data-a=go]')!.addEventListener('click', () => { this.closeModal(w); g.start(sim); });
+      return;
+    }
+    g.start(sim);
+  }
+
+  private finished(r: RunResult) {
+    const g = this.game!;
+    const def = g.def;
+    const firstClear = record(def.id, r.stars, r.cost);
+    const starsAfter = totalStars();
+    const rankUp = r.success && rank(starsAfter - r.stars) !== rank(starsAfter);
+    const next = levelById(def.id + 1);
+    setTimeout(() => {
+      sfx(r.success ? 'win' : 'lose');
+      const starImg = pixIcon('star', '#f6b93b', 8);
+      const goals = [
+        { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },
+        ...(def.maxTrees !== undefined ? [{ ok: r.trees <= def.maxTrees, t: `Cut at most ${def.maxTrees} protected trees (${r.trees})` }] : []),
+        ...(def.maxCo2 !== undefined ? [{ ok: r.co2 <= def.maxCo2, t: `Emissions at most ${def.maxCo2} (${Math.round(r.co2)})` }] : []),
+        { ok: r.success && r.cost <= def.star2, t: `Spend at most ${fmtMoney(def.star2)}` },
+        { ok: r.success && r.cost <= def.star3, t: `Spend at most ${fmtMoney(def.star3)}` },
+      ];
+      const w = this.modal(`<div class="kicker">${r.success ? 'Rush hour over' : 'Not quite'}</div>
+        <h2>${r.success ? (r.stars === 3 ? 'Perfect planning!' : 'Everyone made it home!') : r.failReasons[0]}</h2>
+        <div class="result-stars">${[1, 2, 3].map((i) => `<img class="st ${r.stars >= i ? 'on' : ''}" style="animation-delay:${(i - 1) * 260 + 200}ms" src="${starImg}">`).join('')}</div>
+        <div class="stats">
+          <div class="stat ${r.onTime === r.total ? 'good' : 'bad'}"><div class="v">${r.onTime}/${r.total}</div><div class="l">On time</div></div>
+          <div class="stat"><div class="v">${fmtMoney(r.cost)}</div><div class="l">Spent</div></div>
+          <div class="stat"><div class="v">${Math.round(r.avgTrip)} min</div><div class="l">Avg trip</div></div>
+        </div>
+        <div style="display:flex;gap:14px;justify-content:center;margin-top:10px;font-weight:800;font-size:13px;color:var(--ink-soft)">
+          <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span></div>
+        <div class="goals">${goals.map((x) => `<div class="goal ${x.ok ? 'ok' : 'no'}">${pixImg(x.ok ? 'check' : 'cross', x.ok ? '#1b7f5e' : '#5b6b84', 3)} ${x.t}</div>`).join('')}</div>
+        ${!r.success && r.failReasons.length > 1 ? `<p style="font-size:14px">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
+        ${!r.success ? `<p style="font-size:14px">${failHint(r)}</p>` : ''}
+        ${rankUp ? `<p style="text-align:center;font-family:Pix;font-size:20px;color:var(--accent-d)">Promoted to ${rank(starsAfter)}!</p>` : ''}
+        <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn ${r.success ? '' : 'primary'}" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#fff', 3)}</button>` : ''}</div>`);
+      w.dataset.sticky = '1';
+      this.bindButtons(w);
+      if (r.success) for (let i = 0; i < r.stars; i++) setTimeout(() => sfx('star', { rate: 1 + i * 0.12 }), 200 + i * 260 + 120);
+      if (firstClear && next && !save.levels[next.id]) setTimeout(() => sfx('unlock'), 1200);
+      w.querySelector('[data-a=edit]')!.addEventListener('click', () => { this.closeModal(w); g.stopRun(); });
+      w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
+      w.querySelector('[data-a=next]')?.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.startLevel(next!)); });
+    }, 600);
+  }
+
+  pauseMenu() {
+    const g = this.game;
+    if (!g) return;
+    const wasPaused = g.paused;
+    g.paused = true;
+    const w = this.modal(`<div class="kicker">Paused</div><h2>${g.def.name}</h2>
+      <div class="menu-buttons" style="margin:20px auto 0">
+        <button class="btn primary" data-a="resume">${pixImg('play', '#fff', 3)} Resume</button>
+        <button class="btn" data-a="restart">Restart level (clear design)</button>
+        <button class="btn" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
+        <button class="btn" data-a="levels">Level select</button>
+        <button class="btn" data-a="menu">Main menu</button>
+      </div>`);
+    this.bindButtons(w);
+    const close = () => { this.closeModal(w); g.paused = wasPaused; };
+    w.querySelector('[data-a=resume]')!.addEventListener('click', close);
+    w.querySelector('[data-a=restart]')!.addEventListener('click', () => { this.closeModal(w); delete save.designs[g.def.id]; persist(); this.startLevel(g.def, false); });
+    w.querySelector('[data-a=settings]')!.addEventListener('click', () => this.settings());
+    w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(g.def.chapter)); });
+    w.querySelector('[data-a=menu]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => { this.game = null; this.showMenuBackground(); this.showMenu(); }); });
+  }
+
+  settings() {
+    const s = save.settings;
+    const w = this.modal(`<h2>Settings</h2>
+      <div class="setting"><label>${pixImg('speaker', '#24324a', 3)} Music</label><input type="range" min="0" max="1" step="0.05" value="${s.music}" data-k="music"></div>
+      <div class="setting"><label>${pixImg('speaker', '#24324a', 3)} Sound effects</label><input type="range" min="0" max="1" step="0.05" value="${s.sfx}" data-k="sfx"></div>
+      <div class="setting"><label>Show frame rate</label><button class="toggle ${s.showFps ? 'on' : ''}" data-t="showFps"></button></div>
+      <div class="setting"><label>Fullscreen</label><button class="toggle ${document.fullscreenElement ? 'on' : ''}" data-t="fullscreen"></button></div>
+      <div class="setting"><label>Reset all progress</label><button class="btn small bad" data-a="reset">Reset</button></div>
+      <p style="font-size:13px">Controls: left-drag draws, click-click draws straight, right-drag erases, Q switches ground/raised, mouse wheel zooms, WASD or middle-drag pans, Space starts.</p>
+      <div class="actions"><button class="btn primary" data-a="done">Done</button></div>`, 'settings');
+    this.bindButtons(w);
+    w.querySelectorAll('input[type=range]').forEach((inp) => inp.addEventListener('input', () => {
+      const k = (inp as HTMLInputElement).dataset.k as 'music' | 'sfx';
+      s[k] = +(inp as HTMLInputElement).value;
+      audio.settings[k] = s[k];
+      audio.applyVolumes();
+      persist();
+    }));
+    w.querySelectorAll('.toggle').forEach((b) => b.addEventListener('click', () => {
+      const k = (b as HTMLElement).dataset.t!;
+      if (k === 'fullscreen') {
+        if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {});
+        b.classList.toggle('on');
+        return;
+      }
+      (s as any)[k] = !(s as any)[k];
+      b.classList.toggle('on');
+      persist();
+      if (k === 'showFps' && this.game) this.buildHud();
+    }));
+    w.querySelector('[data-a=reset]')!.addEventListener('click', () => {
+      const c = this.modal(`<h2>Reset progress?</h2><p>All stars and saved designs will be deleted.</p><div class="actions"><button class="btn" data-a="no">Cancel</button><button class="btn bad" data-a="yes">Reset</button></div>`);
+      this.bindButtons(c);
+      c.querySelector('[data-a=no]')!.addEventListener('click', () => this.closeModal(c));
+      c.querySelector('[data-a=yes]')!.addEventListener('click', () => { save.levels = {}; save.designs = {}; persist(); this.closeModal(c); this.closeModal(w); if (this.screen === 'menu') this.showMenu(); else if (this.screen === 'picker') this.showPicker(); });
+    });
+    w.querySelector('[data-a=done]')!.addEventListener('click', () => this.closeModal(w));
+  }
+
+  credits() {
+    const w = this.modal(`<h2>Credits</h2>
+      <p>Design, code and pixel art: made for this game.</p>
+      <p style="font-size:14px" class="credits-list">Loading credits…</p>
+      <div class="actions"><button class="btn primary" data-a="done">Close</button></div>`);
+    this.bindButtons(w);
+    fetch('audio/CREDITS.md').then((r) => (r.ok ? r.text() : '')).then((t) => {
+      const el = w.querySelector('.credits-list')!;
+      el.innerHTML = t ? t.split('\n').filter((l) => l.trim() && !l.startsWith('#')).map((l) => l.replace(/^[-*]\s*/, '• ').replace(/</g, '&lt;')).join('<br>') : 'Fonts: Jersey 15 and Nunito (SIL Open Font License).';
+    });
+    w.querySelector('[data-a=done]')!.addEventListener('click', () => this.closeModal(w));
+  }
+}
+
+function short(v: number) {
+  return v >= 1000 ? `$${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k` : `$${v}`;
+}
+function cap(s: string) {
+  return s[0].toUpperCase() + s.slice(1);
+}
+function failHint(r: RunResult) {
+  if (r.stuck > 0) return 'Some workers could not find any way home. Hover the red markers and connect those offices.';
+  if (r.byMode.walk > r.byMode.car + r.byMode.transit) return 'Most people walked. Give them a faster way home.';
+  if (r.byMode.car > r.total * 0.6) return 'Traffic jams slowed the cars. Try more routes, flyovers, or transit.';
+  return 'Watch the run to see where people get stuck, then adjust your design.';
+}

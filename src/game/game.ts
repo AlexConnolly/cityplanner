@@ -1,0 +1,918 @@
+import { Renderer, DynSprite } from '../render/renderer';
+import { toScreen, LAND_H } from '../render/iso';
+import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
+import { World } from '../sim/world';
+import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
+import { Pt, Pt3, HW, LineKind, RAISED_H } from '../sim/types';
+import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy } from '../sim/build';
+import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess } from '../sim/sim';
+import { LinkGraph } from '../sim/links';
+import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps } from './level';
+import { sfx } from '../audio';
+import { clamp } from '../util';
+
+export type Phase = 'build' | 'run' | 'done';
+
+export interface GameHooks {
+  changed(): void; // budget / plan / tool state changed
+  tick(): void; // per frame during the run
+  finished(r: RunResult): void;
+  toast(msg: string, kind?: 'info' | 'bad'): void;
+  tip(x: number, y: number, html: string | null, bad?: boolean): void;
+}
+
+export interface RunResult {
+  success: boolean;
+  onTime: number;
+  total: number;
+  late: number;
+  stuck: number;
+  cost: number;
+  stars: number;
+  trees: number;
+  co2: number;
+  avgTrip: number;
+  byMode: { walk: number; car: number; transit: number };
+  failReasons: string[];
+}
+
+const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
+const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path' };
+
+interface Particle { x: number; y: number; h: number; t: number; kind: 'heart' | 'puff' | 'spark'; }
+
+export class Game {
+  world: World;
+  plan: Plan;
+  rules: BuildRules;
+  phase: Phase = 'build';
+  sim: Sim | null = null;
+  undoStack: Plan[] = [];
+  redoStack: Plan[] = [];
+  tool: ToolId = 'road';
+  raised = false;
+  speed = 1;
+  paused = false;
+  // input
+  stroke: Pt[] | null = null;
+  anchor: Pt | null = null; // click-to-click drawing
+  preview: BuildPlan | null = null;
+  mouse = { x: 0, y: 0, wx: 0, wy: 0, inside: false };
+  erasing = false;
+  lineDraft: number[] | null = null;
+  hoverStop: Stop | null = null;
+  hoverBuilding: number = -1;
+  runs: LineRun[] = [];
+  particles: Particle[] = [];
+  private acc = 0;
+  private lastHome = 0;
+  private runsDirty = true;
+  treeBaseline = 0;
+  time = 0;
+  dragPan: { x: number; y: number; cx: number; cy: number } | null = null;
+  camTarget = { x: 0, y: 0, scale: 2 };
+  scaleF = 2;
+  keys = new Set<string>();
+  result: RunResult | null = null;
+
+  constructor(public def: LevelDef, public r: Renderer, public hooks: GameHooks, saved?: Plan) {
+    this.world = makeWorld(def);
+    this.rules = rulesOf(def);
+    this.plan = new Plan();
+    if (def.prebuilt) applySteps(this.world, this.plan, def, def.prebuilt, true);
+    if (saved) this.plan = saved;
+    this.world.net = this.plan.net;
+    r.setWorld(this.world);
+    this.treeBaseline = this.natureTreesStanding();
+    this.tool = def.tools.find((t) => t !== 'erase') ?? 'road';
+    this.fitCamera();
+    r.networkChanged();
+  }
+
+  // ------------------------------------------------------------------ camera
+
+  fitCamera() {
+    const { W, H } = this.world;
+    const cssW = innerWidth, cssH = innerHeight;
+    const nativeW = (W + H) * 16 + 40, nativeH = (W + H) * 8 + 60;
+    const dpr = this.r.dpr;
+    let s = Math.floor(Math.min((cssW * dpr) / nativeW, ((cssH - 40) * dpr) / nativeH) + 0.3);
+    // never shrink pixel art below 2x unless the screen is tiny
+    s = clamp(s, cssW * dpr >= 1200 ? 2 : 1, 6);
+    this.camTarget = { x: W / 2, y: H / 2 + 0.6, scale: s };
+    this.scaleF = s;
+    this.r.cam = { x: W / 2, y: H / 2 + 0.6, zoom: s / dpr };
+  }
+
+  zoomAt(dir: number, cssX: number, cssY: number) {
+    const ns = clamp(Math.round(this.camTarget.scale) + dir, 1, 6);
+    if (ns === this.camTarget.scale) return;
+    // keep the world point under the cursor fixed
+    const [wx, wy] = this.r.screenToWorld(cssX, cssY);
+    const [cx, cy] = [this.camTarget.x, this.camTarget.y];
+    const k = this.camTarget.scale / ns;
+    this.camTarget.x = wx + (cx - wx) * k;
+    this.camTarget.y = wy + (cy - wy) * k;
+    this.camTarget.scale = ns;
+  }
+
+  private updateCamera(dt: number) {
+    const pan = (12 / this.scaleF) * dt * 2.2;
+    let dx = 0, dy = 0;
+    if (this.keys.has('w') || this.keys.has('arrowup')) { dx -= 1; dy -= 1; }
+    if (this.keys.has('s') || this.keys.has('arrowdown')) { dx += 1; dy += 1; }
+    if (this.keys.has('a') || this.keys.has('arrowleft')) { dx -= 1; dy += 1; }
+    if (this.keys.has('d') || this.keys.has('arrowright')) { dx += 1; dy -= 1; }
+    this.camTarget.x += dx * pan * 3;
+    this.camTarget.y += dy * pan * 3;
+    const { W, H } = this.world;
+    this.camTarget.x = clamp(this.camTarget.x, -2, W + 2);
+    this.camTarget.y = clamp(this.camTarget.y, -2, H + 2);
+    const k = 1 - Math.pow(0.0001, dt);
+    const c = this.r.cam;
+    c.x += (this.camTarget.x - c.x) * k;
+    c.y += (this.camTarget.y - c.y) * k;
+    this.scaleF += (this.camTarget.scale - this.scaleF) * k;
+    if (Math.abs(this.scaleF - this.camTarget.scale) < 0.01) this.scaleF = this.camTarget.scale;
+    c.zoom = this.scaleF / this.r.dpr;
+  }
+
+  // ------------------------------------------------------------------ budget
+
+  cost() {
+    return planCost(this.world, this.plan, (m) => VEHICLE_COST[m as LineMode]);
+  }
+  natureTreesStanding() {
+    let n = 0;
+    this.world.trees.forEach((t, i) => { if (t.nature && !this.r.removedTrees.has(i)) n++; });
+    return n;
+  }
+  treesCut() {
+    return this.treeBaseline - this.natureTreesStanding();
+  }
+  stopsUsed() {
+    return [...this.plan.stops.values()].filter((s) => !s.locked).length;
+  }
+  vehiclesUsed() {
+    let n = 0;
+    for (const l of this.plan.lines.values()) n += l.vehicles;
+    return n;
+  }
+  tilesUsed(kind: LineKind) {
+    let L = 0;
+    for (const e of this.plan.net.edges.values()) if (e.kind === kind && !e.locked) L += e.len;
+    return L;
+  }
+
+  private snapshot() {
+    this.undoStack.push(this.plan.clone());
+    if (this.undoStack.length > 80) this.undoStack.shift();
+    this.redoStack = [];
+  }
+  undo() {
+    if (this.phase !== 'build' || !this.undoStack.length) return;
+    this.redoStack.push(this.plan);
+    this.plan = this.undoStack.pop()!;
+    this.afterEdit();
+    sfx('undo');
+  }
+  redo() {
+    if (this.phase !== 'build' || !this.redoStack.length) return;
+    this.undoStack.push(this.plan);
+    this.plan = this.redoStack.pop()!;
+    this.afterEdit();
+    sfx('undo', { rate: 1.15 });
+  }
+  private afterEdit() {
+    this.world.net = this.plan.net;
+    this.r.world.net = this.plan.net;
+    this.r.networkChanged();
+    this.runsDirty = true;
+    this.hooks.changed();
+  }
+
+  // ------------------------------------------------------------------ tools
+
+  setTool(t: ToolId) {
+    if (!this.def.tools.includes(t) || this.phase !== 'build') return;
+    if (this.tool !== t) sfx('click');
+    this.tool = t;
+    this.cancelDraft();
+    this.hooks.changed();
+  }
+  toggleRaised() {
+    if (!this.def.features?.includes('raised') || this.phase !== 'build') return;
+    this.raised = !this.raised;
+    sfx('toggle');
+    this.refreshPreview();
+    this.hooks.changed();
+  }
+  cancelDraft() {
+    this.stroke = null;
+    this.anchor = null;
+    this.preview = null;
+    this.lineDraft = null;
+    this.hooks.tip(0, 0, null);
+  }
+
+  private refreshPreview() {
+    if (this.stroke && LINE_TOOLS[this.tool]) {
+      this.preview = planLine(this.world, this.plan, this.rules, LINE_TOOLS[this.tool]!, this.raised, this.stroke);
+      this.annotatePreview();
+    } else if (this.anchor && LINE_TOOLS[this.tool]) {
+      this.preview = planLine(this.world, this.plan, this.rules, LINE_TOOLS[this.tool]!, this.raised, [this.anchor, { x: this.mouse.wx, y: this.mouse.wy }]);
+      this.annotatePreview();
+    }
+  }
+
+  /** Extra validation that depends on level limits; also shows the cursor tip. */
+  private annotatePreview() {
+    const bp = this.preview;
+    if (!bp || !bp.pts.length) { this.hooks.tip(0, 0, null); return; }
+    const remaining = this.def.budget - this.cost();
+    const lim = this.def.limits?.tiles?.[bp.kind];
+    let reason = bp.reasons[0];
+    if (!reason && bp.cost > remaining) reason = 'Not enough budget';
+    if (!reason && lim !== undefined && this.tilesUsed(bp.kind) + bp.len > lim + 0.01) reason = `Only ${lim} tiles of ${bp.kind} allowed`;
+    if (!reason && this.def.maxTrees !== undefined && this.treesCut() + bp.natureTrees > this.def.maxTrees) reason = 'Would cut too many protected trees';
+    if (reason) bp.valid = false;
+    const extra = bp.natureTrees ? ` · ${bp.natureTrees} trees` : '';
+    const html = reason ? `${reason}` : `<span class="cost">$${bp.cost.toLocaleString()}</span> · ${bp.len.toFixed(1)} tiles${extra}`;
+    this.hooks.tip(this.mouse.x, this.mouse.y, html, !!reason);
+  }
+
+  private commitPreview(): boolean {
+    const bp = this.preview;
+    if (!bp || !bp.pts.length) return false;
+    this.annotatePreview();
+    if (!bp.valid) {
+      sfx('invalid');
+      this.hooks.toast(bp.reasons[0] ?? (bp.cost > this.def.budget - this.cost() ? 'Not enough budget' : 'Cannot build here'), 'bad');
+      return false;
+    }
+    this.snapshot();
+    commitLine(this.plan, bp);
+    tidy(this.world, this.plan);
+    this.afterEdit();
+    sfx('place');
+    for (let i = 0; i < bp.pts.length; i += 4) this.particles.push({ x: bp.pts[i].x, y: bp.pts[i].y, h: bp.pts[i].h, t: -i * 0.004, kind: 'puff' });
+    return true;
+  }
+
+  private placeStopTool(kind: StopKind) {
+    const lim = this.def.limits?.stops;
+    if (lim !== undefined && this.stopsUsed() >= lim) { sfx('invalid'); this.hooks.toast(`Only ${lim} stops allowed in this level`, 'bad'); return; }
+    const r = canPlaceStop(this.world, this.plan, this.rules, kind, this.mouse.wx, this.mouse.wy);
+    if (!r.ok) { sfx('invalid'); this.hooks.toast(r.reason!, 'bad'); return; }
+    if (STOP_COST[kind] > this.def.budget - this.cost()) { sfx('invalid'); this.hooks.toast('Not enough budget', 'bad'); return; }
+    this.snapshot();
+    placeStop(this.plan, kind, r.at!);
+    this.afterEdit();
+    sfx('placeStop');
+    this.particles.push({ x: r.at!.x, y: r.at!.y, h: r.at!.h, t: 0, kind: 'spark' });
+  }
+
+  private lineClick() {
+    const s = this.stopAt(this.mouse.wx, this.mouse.wy);
+    if (!s) {
+      if (this.lineDraft) this.finishLine();
+      else this.hooks.toast('Click a stop to start a line', 'info');
+      return;
+    }
+    if (!this.lineDraft) {
+      const lim = this.def.limits?.lines;
+      if (lim !== undefined && this.plan.lines.size >= lim) { sfx('invalid'); this.hooks.toast(`Only ${lim} lines allowed in this level`, 'bad'); return; }
+      this.lineDraft = [s.id];
+      sfx('click');
+      return;
+    }
+    const first = this.plan.stops.get(this.lineDraft[0])!;
+    if (first.kind !== s.kind) { sfx('invalid'); this.hooks.toast('A line connects stops of the same kind', 'bad'); return; }
+    const last = this.lineDraft[this.lineDraft.length - 1];
+    if (s.id === last) { this.finishLine(); return; }
+    if (s.id === this.lineDraft[0] && this.lineDraft.length >= 3) {
+      this.lineDraft.push(s.id);
+      this.finishLine();
+      return;
+    }
+    if (this.lineDraft.includes(s.id)) { sfx('invalid'); return; }
+    this.lineDraft.push(s.id);
+    sfx('click', { rate: 1.1 + this.lineDraft.length * 0.05 });
+  }
+
+  finishLine() {
+    const d = this.lineDraft;
+    this.lineDraft = null;
+    if (!d || d.length < 2) return;
+    const kind = this.plan.stops.get(d[0])!.kind;
+    const mode: LineMode = kind === 'bus' ? 'bus' : kind === 'station' ? 'train' : kind === 'pier' ? 'ferry' : 'air';
+    const vlim = this.def.limits?.vehicles;
+    if (vlim !== undefined && this.vehiclesUsed() >= vlim) { this.hooks.toast(`Only ${vlim} vehicles allowed`, 'bad'); sfx('invalid'); return; }
+    if (VEHICLE_COST[mode] > this.def.budget - this.cost()) { this.hooks.toast('Not enough budget for a vehicle', 'bad'); sfx('invalid'); return; }
+    this.snapshot();
+    const used = new Set([...this.plan.lines.values()].map((l) => l.color));
+    let color = 0;
+    while (used.has(color) && color < 7) color++;
+    const id = this.plan.nextId++;
+    this.plan.lines.set(id, { id, mode, stops: d, vehicles: 1, color });
+    this.afterEdit();
+    sfx('placeStop', { rate: 1.2 });
+    const run = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones)).find((r) => r.line.id === id);
+    if (run && !run.ok) this.hooks.toast(`Line ${run.problem}`, 'bad');
+  }
+
+  setVehicles(lineId: number, delta: number) {
+    const l = this.plan.lines.get(lineId);
+    if (!l || this.phase !== 'build' || l.locked) return;
+    const n = l.vehicles + delta;
+    if (n < 1) return;
+    if (delta > 0) {
+      const vlim = this.def.limits?.vehicles;
+      if (vlim !== undefined && this.vehiclesUsed() >= vlim) { this.hooks.toast(`Only ${vlim} vehicles allowed`, 'bad'); sfx('invalid'); return; }
+      if (VEHICLE_COST[l.mode] > this.def.budget - this.cost()) { this.hooks.toast('Not enough budget', 'bad'); sfx('invalid'); return; }
+    }
+    this.snapshot();
+    l.vehicles = n;
+    this.afterEdit();
+    sfx('click', { rate: delta > 0 ? 1.15 : 0.9 });
+  }
+
+  setLineMode(lineId: number, mode: LineMode) {
+    const l = this.plan.lines.get(lineId);
+    if (!l || this.phase !== 'build') return;
+    const delta = (VEHICLE_COST[mode] - VEHICLE_COST[l.mode]) * l.vehicles;
+    if (delta > this.def.budget - this.cost()) { this.hooks.toast('Not enough budget', 'bad'); sfx('invalid'); return; }
+    this.snapshot();
+    l.mode = mode;
+    this.afterEdit();
+    sfx('toggle');
+  }
+
+  deleteLine(lineId: number) {
+    if (this.phase !== 'build' || this.plan.lines.get(lineId)?.locked) return;
+    this.snapshot();
+    this.plan.lines.delete(lineId);
+    this.afterEdit();
+    sfx('erase');
+  }
+
+  stopAt(x: number, y: number): Stop | null {
+    let best: Stop | null = null, bd = 0.9;
+    for (const s of this.plan.stops.values()) {
+      const r = s.kind === 'airport' ? 1.6 : s.kind === 'station' ? 1.2 : 0.9;
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d < r && d < bd + (r - 0.9)) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  private eraseUnderMouse() {
+    const before = this.cost();
+    const hadStops = this.plan.stops.size, hadEdges = this.plan.net.edges.size, hadLines = this.plan.lines.size;
+    const probe = this.plan.clone();
+    const refund = eraseAt(this.world, probe, this.mouse.wx, this.mouse.wy, 0.45);
+    const changed = probe.stops.size !== hadStops || probe.net.version !== this.plan.net.version || probe.lines.size !== hadLines || probe.net.edges.size !== hadEdges;
+    if (!changed) return;
+    if (!this.erasing) { this.snapshot(); this.erasing = true; }
+    this.plan = probe;
+    this.afterEdit();
+    if (refund > 0 || before !== this.cost()) sfx('erase');
+  }
+
+  // ------------------------------------------------------------------ input
+
+  pointerDown(e: PointerEvent) {
+    this.updateMouse(e);
+    if (e.button === 1 || (e.button === 0 && this.keys.has(' '))) {
+      this.dragPan = { x: e.clientX, y: e.clientY, cx: this.camTarget.x, cy: this.camTarget.y };
+      return;
+    }
+    if (this.phase !== 'build') return;
+    if (e.button === 2) {
+      if (this.anchor || this.lineDraft || this.stroke) { this.cancelDraft(); sfx('close'); return; }
+      this.erasing = false;
+      this.eraseUnderMouse();
+      this.erasing = true;
+      return;
+    }
+    if (e.button !== 0) return;
+    if (this.tool === 'erase') { this.erasing = false; this.eraseUnderMouse(); this.erasing = true; return; }
+    const sk = STOP_TOOLS[this.tool];
+    if (sk) { this.placeStopTool(sk); return; }
+    if (this.tool === 'line') { this.lineClick(); return; }
+    if (LINE_TOOLS[this.tool]) {
+      if (this.anchor) {
+        // second click of click-to-click mode commits and chains
+        this.refreshPreview();
+        const end = this.preview?.pts[this.preview.pts.length - 1];
+        if (this.commitPreview() && end) this.anchor = { x: end.x, y: end.y };
+        this.refreshPreview();
+        return;
+      }
+      this.stroke = [{ x: this.mouse.wx, y: this.mouse.wy }];
+      (this.stroke as any).sx = e.clientX;
+      (this.stroke as any).sy = e.clientY;
+      (this.stroke as any).moved = false;
+    }
+  }
+
+  pointerMove(e: PointerEvent) {
+    this.updateMouse(e);
+    if (this.dragPan) {
+      const s = this.scaleF / this.r.dpr;
+      const dx = (e.clientX - this.dragPan.x) / s / 16, dy = (e.clientY - this.dragPan.y) / s / 8;
+      // screen delta -> world delta
+      this.camTarget.x = this.dragPan.cx - (dx + dy) / 2;
+      this.camTarget.y = this.dragPan.cy - (dy - dx) / 2;
+      return;
+    }
+    if (this.phase !== 'build') { this.hover(); return; }
+    if ((e.buttons & 2 || (e.buttons & 1 && this.tool === 'erase')) && this.erasing) { this.eraseUnderMouse(); return; }
+    if (this.stroke) {
+      const st = this.stroke as any;
+      if (!st.moved && Math.hypot(e.clientX - st.sx, e.clientY - st.sy) > 6) st.moved = true;
+      if (st.moved) {
+        const last = this.stroke[this.stroke.length - 1];
+        const p = { x: this.mouse.wx, y: this.mouse.wy };
+        if (Math.hypot(p.x - last.x, p.y - last.y) > 0.12) this.stroke.push(p);
+        if (e.shiftKey) this.stroke.splice(1, this.stroke.length - 2);
+        this.refreshPreview();
+      }
+    } else if (this.anchor) this.refreshPreview();
+    this.hover();
+  }
+
+  pointerUp(e: PointerEvent) {
+    this.updateMouse(e);
+    if (this.dragPan) { this.dragPan = null; return; }
+    if (this.erasing) { this.erasing = false; this.hooks.changed(); }
+    if (this.stroke && e.button === 0) {
+      const st = this.stroke as any;
+      if (!st.moved) {
+        // a click: start click-to-click mode from here
+        this.anchor = this.stroke[0];
+        this.stroke = null;
+        this.refreshPreview();
+        return;
+      }
+      this.refreshPreview();
+      this.commitPreview();
+      this.stroke = null;
+      this.preview = null;
+      this.hooks.tip(0, 0, null);
+    }
+  }
+
+  private updateMouse(e: PointerEvent | MouseEvent) {
+    this.mouse.x = e.clientX;
+    this.mouse.y = e.clientY;
+    const h = this.raised && LINE_TOOLS[this.tool] && (this.stroke || this.anchor) ? LAND_H : LAND_H;
+    const [wx, wy] = this.r.screenToWorld(e.clientX, e.clientY, h);
+    this.mouse.wx = wx;
+    this.mouse.wy = wy;
+  }
+
+  private hover() {
+    this.hoverStop = this.stopAt(this.mouse.wx, this.mouse.wy);
+    const b = this.world.buildingAt(this.mouse.wx, this.mouse.wy);
+    this.hoverBuilding = b ? b.id : -1;
+    if (this.phase === 'build' && !this.stroke && !this.anchor) {
+      if (this.tool === 'line' && this.lineDraft) {
+        this.hooks.tip(this.mouse.x, this.mouse.y, this.hoverStop ? 'Add stop' : 'Click empty ground or press Enter to finish');
+      } else if (STOP_TOOLS[this.tool]) {
+        const k = STOP_TOOLS[this.tool]!;
+        const r = canPlaceStop(this.world, this.plan, this.rules, k, this.mouse.wx, this.mouse.wy);
+        this.hooks.tip(this.mouse.x, this.mouse.y, r.ok ? `<span class="cost">$${STOP_COST[k].toLocaleString()}</span>` : r.reason!, !r.ok);
+      } else if (b && (b.workers || b.residents)) {
+        const acc = buildingAccess(this.plan, b);
+        const label = b.workers ? `${b.workers} workers` : `${b.residents} residents`;
+        this.hooks.tip(this.mouse.x, this.mouse.y, `${label}${acc ? ' · road access' : ''}`);
+      } else this.hooks.tip(0, 0, null);
+    }
+  }
+
+  keyDown(e: KeyboardEvent) {
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.shiftKey ? this.redo() : this.undo(); e.preventDefault(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === 'y') { this.redo(); e.preventDefault(); return; }
+    this.keys.add(k);
+    if (k === 'escape') { if (this.anchor || this.lineDraft || this.stroke) { this.cancelDraft(); return; } }
+    if (k === 'enter' && this.lineDraft) { this.finishLine(); return; }
+    if (k === 'q' || k === 'tab') { this.toggleRaised(); e.preventDefault(); return; }
+    if (k === 'x') { this.setTool('erase'); return; }
+    if (k === 'l') { this.setTool('line'); return; }
+    if (k === '=' || k === '+') this.zoomAt(1, innerWidth / 2, innerHeight / 2);
+    if (k === '-') this.zoomAt(-1, innerWidth / 2, innerHeight / 2);
+    const n = parseInt(k, 10);
+    if (n >= 1 && n <= 9) {
+      const order: ToolId[] = ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport'];
+      const avail = order.filter((t) => this.def.tools.includes(t));
+      if (avail[n - 1]) this.setTool(avail[n - 1]);
+    }
+  }
+  keyUp(e: KeyboardEvent) {
+    this.keys.delete(e.key.toLowerCase());
+  }
+
+  // ------------------------------------------------------------------ run
+
+  /** Build a sim for the current plan (also used for the pre-start check). */
+  makeSim() {
+    return new Sim(this.world, this.plan, simConfig(this.def));
+  }
+
+  start(sim?: Sim) {
+    if (this.phase !== 'build') return;
+    this.cancelDraft();
+    this.sim = sim ?? this.makeSim();
+    this.phase = 'run';
+    this.acc = 0;
+    this.lastHome = 0;
+    this.paused = false;
+    sfx('start');
+    this.hooks.changed();
+  }
+
+  stopRun() {
+    this.sim = null;
+    this.phase = 'build';
+    this.result = null;
+    this.hooks.changed();
+  }
+
+  private finish() {
+    const s = this.sim!;
+    const st = s.stats();
+    const onTime = s.onTime();
+    const cost = this.cost();
+    const trees = this.treesCut();
+    const fail: string[] = [];
+    if (onTime < st.total) fail.push(`${st.total - onTime} ${st.total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
+    if (this.def.maxTrees !== undefined && trees > this.def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${this.def.maxTrees})`);
+    if (this.def.maxCo2 !== undefined && s.co2 > this.def.maxCo2) fail.push(`Emissions ${Math.round(s.co2)} over the limit of ${this.def.maxCo2}`);
+    const success = fail.length === 0;
+    const stars = success ? (cost <= this.def.star3 ? 3 : cost <= this.def.star2 ? 2 : 1) : 0;
+    this.result = { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: s.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail };
+    this.phase = 'done';
+    this.hooks.finished(this.result);
+  }
+
+  // ------------------------------------------------------------------ frame
+
+  update(dt: number) {
+    this.time += dt;
+    this.updateCamera(dt);
+    if (this.phase === 'run' && this.sim && !this.paused) {
+      this.acc += dt * this.speed;
+      let steps = 0;
+      while (this.acc >= DT && steps < 600) {
+        this.sim.tick();
+        this.acc -= DT;
+        steps++;
+        if (this.sim.done) break;
+      }
+      if (this.acc > DT * 4) this.acc = 0;
+      const home = this.sim.people.filter((p) => p.state === 'home').length;
+      if (home > this.lastHome) {
+        for (const p of this.sim.people) if (p.state === 'home' && p.arrived > this.sim.t - DT * steps - 1e-9 && p.arrived <= this.sim.t) {
+          this.particles.push({ x: p.home.door.x, y: p.home.door.y, h: 0.6, t: 0, kind: 'heart' });
+          sfx('arrive', { rate: 0.9 + Math.random() * 0.3 });
+        }
+        this.lastHome = home;
+      }
+      this.hooks.tick();
+      if (this.sim.done) this.finish();
+    }
+    for (const p of this.particles) p.t += dt;
+    this.particles = this.particles.filter((p) => p.t < 1.2);
+  }
+
+  tod() {
+    return this.sim ? this.sim.t : 0;
+  }
+
+  render() {
+    const dyn: DynSprite[] = [];
+    const vs = vehicleSprites();
+    const P = this.r.P;
+    // stops
+    for (const s of this.plan.stops.values()) {
+      let spr, key = s.x + s.y, x = s.x, y = s.y;
+      if (s.kind === 'bus') {
+        // stand on the right-hand kerb
+        x = s.x - Math.sin(s.ang) * 0.44; y = s.y + Math.cos(s.ang) * 0.44;
+        spr = propSprite('busStop', quant(s.ang));
+        key = x + y + 0.1;
+      } else if (s.kind === 'station') { spr = propSprite('station', quant(s.ang)); key = s.x + s.y + 0.7; }
+      else if (s.kind === 'pier') { spr = propSprite('pier', 0); key = s.x + s.y + 0.4; }
+      else { spr = propSprite('airport', 0); key = s.x + s.y + 1.2; }
+      const [sx, sy] = toScreen(P, x, y, LAND_H + s.h);
+      dyn.push({ key, spr, x: sx, y: sy });
+    }
+    // vehicles
+    if (this.sim) {
+      for (const v of this.sim.cars) {
+        if (this.inTunnel(v)) continue;
+        const [sx, sy] = toScreen(P, v.x, v.y, LAND_H + v.h);
+        dyn.push({ key: v.x + v.y + (v.h > 0.3 ? 0.5 : v.h > 0.05 ? 0.47 : 0), spr: vs.cars[v.color % vs.cars.length].dirs[dirIndex(v.ang)], x: sx, y: sy });
+      }
+      for (const run of this.sim.runs) for (const v of run.vehicles) {
+        if (v.atStop && (v.type === 'ferry' || v.type === 'plane')) {
+          const st = run.visits[v.hop].stop;
+          v.x = st.x; v.y = st.y;
+        } else if (v.atStop && !v.link) {
+          // dwelling vehicles keep their last position
+        }
+        if (this.inTunnel(v)) continue;
+        const set = v.type === 'bus' ? vs.bus : v.type === 'train' ? vs.train : v.type === 'intercity' ? vs.intercity : v.type === 'ferry' ? vs.boat : vs.plane;
+        const base = v.type === 'ferry' ? 0.05 : v.type === 'plane' ? 0 : LAND_H;
+        const [sx, sy] = toScreen(P, v.x, v.y, base + v.h);
+        let key = v.x + v.y + (v.h > 0.3 ? 0.5 : 0);
+        if (v.type === 'plane') key = v.h > 0.5 ? 1e6 : key + 1.3;
+        if (v.type === 'train' || v.type === 'intercity') {
+          // a train is a short consist of cars
+          for (let c = 2; c >= 0; c--) {
+            const off = c * 1.38;
+            const cx = v.x - Math.cos(v.ang) * off, cy = v.y - Math.sin(v.ang) * off;
+            const [tx, ty] = toScreen(P, cx, cy, LAND_H + v.h);
+            dyn.push({ key: cx + cy + (v.h > 0.3 ? 0.5 : 0) + 0.01, spr: set.dirs[dirIndex(v.ang)], x: tx, y: ty });
+          }
+        } else dyn.push({ key, spr: set.dirs[dirIndex(v.ang)], x: sx, y: sy });
+      }
+    }
+    const { buf, n } = this.peopleBuffer();
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view));
+  }
+
+  private inTunnel(v: { link: { e: { tunnel?: boolean[]; pts: Pt3[]; len: number }; dir: number; len: number } | null; p: number }) {
+    const l = v.link;
+    if (!l || !l.e.tunnel) return false;
+    const s = l.dir === 1 ? v.p : l.len - v.p;
+    const i = Math.round((s / l.e.len) * (l.e.pts.length - 1));
+    return !!l.e.tunnel[Math.max(0, Math.min(l.e.tunnel.length - 1, i))];
+  }
+
+  private pbuf = new Float32Array(6 * 512);
+  private peopleBuffer() {
+    const P = this.r.P;
+    if (!this.sim) {
+      return { buf: this.pbuf, n: 0 };
+    }
+    const ppl = this.sim.people;
+    if (this.pbuf.length < ppl.length * 6) this.pbuf = new Float32Array(ppl.length * 6 + 600);
+    let n = 0;
+    const queuePos = new Map<number, number>();
+    for (const p of ppl) {
+      let x = p.x, y = p.y, h = p.h;
+      if (p.state === 'walk') { /* as is */ }
+      else if (p.state === 'wait') {
+        const k = queuePos.get(p.stopId) ?? 0;
+        queuePos.set(p.stopId, k + 1);
+        const st = this.plan.stops.get(p.stopId);
+        if (!st) continue;
+        const ring = Math.floor(k / 8), a = (k % 8) * 0.78 + ring * 0.4;
+        const rr = 0.25 + ring * 0.16;
+        const side = st.kind === 'bus' ? 0.62 : st.kind === 'station' ? 0.9 : 0.5;
+        x = st.x - Math.sin(st.ang) * side + Math.cos(a) * rr * 0.6;
+        y = st.y + Math.cos(st.ang) * side + Math.sin(a) * rr * 0.6;
+        h = st.kind === 'station' ? st.h : 0;
+      } else if (p.state === 'parkwait' || (p.state === 'office' && this.sim.t >= p.depart - 0.5)) {
+        x = p.office.door.x + ((p.id % 5) - 2) * 0.12;
+        y = p.office.door.y + 0.1 + ((p.id >> 3) % 3) * 0.1;
+      } else continue;
+      const [sx, sy] = toScreen(P, x, y, LAND_H + h);
+      const o = n * 6;
+      this.pbuf[o] = sx; this.pbuf[o + 1] = sy; this.pbuf[o + 2] = x + y + (h > 0.3 ? 0.55 : 0.02);
+      this.pbuf[o + 3] = p.color; this.pbuf[o + 4] = p.id; this.pbuf[o + 5] = p.moving ? 1 : 0;
+      n++;
+    }
+    return { buf: this.pbuf, n };
+  }
+
+  // ------------------------------------------------------------------ overlay
+
+  private overlay(g: CanvasRenderingContext2D, view: { x: number; y: number }) {
+    const P = this.r.P;
+    const sp = (x: number, y: number, h = 0): [number, number] => {
+      const [a, b] = toScreen(P, x, y, LAND_H + h);
+      return [a - view.x, b - view.y];
+    };
+    // zones
+    for (const z of this.world.zones) this.drawZone(g, sp, z);
+    // building hints during build: connectors to roads
+    if (this.phase === 'build') {
+      for (const b of this.world.buildings) {
+        if (!b.workers && !b.residents) continue;
+        const acc = buildingAccess(this.plan, b);
+        const [dx, dy] = sp(b.door.x, b.door.y);
+        if (acc) {
+          const q = acc.e.pts[Math.round((acc.s / acc.e.len) * (acc.e.pts.length - 1))] ?? acc.e.pts[0];
+          const [qx, qy] = sp(q.x, q.y);
+          g.strokeStyle = 'rgba(255,255,255,0.55)';
+          g.setLineDash([2, 2]);
+          g.beginPath(); g.moveTo(dx, dy); g.lineTo(qx, qy); g.stroke();
+          g.setLineDash([]);
+        }
+      }
+    }
+    // line routes
+    if (this.runsDirty) {
+      this.runs = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones));
+      this.runsDirty = false;
+    }
+    const lineAlpha = this.phase === 'build' ? 0.95 : 0.4;
+    this.runs.forEach((run, ri) => {
+      const col = run.ok ? LINE_COLORS[run.line.color % LINE_COLORS.length] : '#e0534a';
+      g.strokeStyle = col;
+      g.globalAlpha = lineAlpha;
+      g.lineWidth = 2;
+      const off = (ri % 3 - 1) * 0.08;
+      run.hops.forEach((hop, hi) => {
+        // ping-pong lines retrace: only draw the outbound half
+        if (!isLoop(run) && hi >= Math.ceil(run.hops.length / 2) && run.hops.length > 1) return;
+        const pts = hopPolyline(hop);
+        if (!pts.length) return;
+        g.beginPath();
+        pts.forEach((p, i) => {
+          const air = run.mode === 'air';
+          const t = i / Math.max(1, pts.length - 1);
+          const h = air ? Math.sin(t * Math.PI) * 3 : p.h + 0.15;
+          const [x, y] = sp(p.x + off, p.y + off, h);
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        });
+        if (run.mode === 'air' || run.mode === 'ferry') g.setLineDash([4, 3]);
+        g.stroke();
+        g.setLineDash([]);
+      });
+      g.globalAlpha = 1;
+      g.lineWidth = 1;
+    });
+    // draft line
+    if (this.lineDraft) {
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 2;
+      g.setLineDash([3, 2]);
+      g.beginPath();
+      this.lineDraft.forEach((id, i) => {
+        const s = this.plan.stops.get(id)!;
+        const [x, y] = sp(s.x, s.y, s.h + 0.3);
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      });
+      const [mx, my] = sp(this.mouse.wx, this.mouse.wy, 0.3);
+      g.lineTo(mx, my);
+      g.stroke();
+      g.setLineDash([]);
+      g.lineWidth = 1;
+    }
+    // stop badges
+    for (const s of this.plan.stops.values()) {
+      const lines = [...this.plan.lines.values()].filter((l) => l.stops.includes(s.id));
+      const [x, y] = sp(s.x, s.y, s.h + (s.kind === 'station' ? 1.0 : s.kind === 'airport' ? 1.4 : 0.75));
+      const hl = this.hoverStop === s || this.lineDraft?.includes(s.id);
+      g.fillStyle = hl ? '#ffffff' : 'rgba(36,50,74,0.85)';
+      g.beginPath(); g.arc(Math.round(x), Math.round(y) - 4, hl ? 4 : 3, 0, Math.PI * 2); g.fill();
+      lines.forEach((l, i) => {
+        g.fillStyle = LINE_COLORS[l.color % LINE_COLORS.length];
+        g.fillRect(Math.round(x) - 4 + i * 3, Math.round(y) - 1, 2, 2);
+      });
+      if (this.sim) {
+        const q = this.sim.stopWait.get(s.id)?.length ?? 0;
+        if (q > 15) {
+          g.fillStyle = '#e0534a';
+          g.fillRect(Math.round(x) - 1, Math.round(y) - 12, 2, 4);
+          g.fillRect(Math.round(x) - 1, Math.round(y) - 7, 2, 1);
+        }
+      }
+    }
+    // preview of the line being drawn
+    const bp = this.preview;
+    if (bp && bp.pts.length > 1) {
+      const hw = HW[bp.kind];
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < bp.pts.length - 1; i++) {
+          const a = bp.pts[i], b = bp.pts[i + 1];
+          const bad = bp.bad[i] || bp.bad[i + 1] || !bp.valid && !bp.bad.some(Boolean);
+          if (pass === 0 && bad) continue;
+          if (pass === 1 && !bad) continue;
+          const ang = Math.atan2(b.y - a.y, b.x - a.x);
+          const nx = -Math.sin(ang) * hw, ny = Math.cos(ang) * hw;
+          const p1 = sp(a.x + nx, a.y + ny, a.h), p2 = sp(b.x + nx, b.y + ny, b.h), p3 = sp(b.x - nx, b.y - ny, b.h), p4 = sp(a.x - nx, a.y - ny, a.h);
+          g.fillStyle = bad ? 'rgba(230,70,60,0.55)' : bp.tunnel[i] ? 'rgba(120,120,140,0.45)' : 'rgba(255,255,255,0.5)';
+          g.beginPath(); g.moveTo(...p1); g.lineTo(...p2); g.lineTo(...p3); g.lineTo(...p4); g.closePath(); g.fill();
+        }
+      }
+      // height guide: posts from the ground for raised parts
+      g.strokeStyle = 'rgba(255,255,255,0.45)';
+      for (let i = 0; i < bp.pts.length; i += 4) {
+        const p = bp.pts[i];
+        if (p.h < 0.3) continue;
+        const [x0, y0] = sp(p.x, p.y, 0), [x1, y1] = sp(p.x, p.y, p.h);
+        g.beginPath(); g.moveTo(x0 + 0.5, y0); g.lineTo(x1 + 0.5, y1); g.stroke();
+      }
+      for (const c of bp.crossings) {
+        const [x, y] = sp(c.x, c.y, c.type === 'junction' ? bp.pts[c.i].h : 0);
+        g.fillStyle = c.type === 'junction' ? '#ffffff' : c.type === 'conflict' ? '#e0534a' : 'rgba(255,255,255,0.6)';
+        g.beginPath(); g.arc(Math.round(x), Math.round(y), c.type === 'junction' ? 2.5 : 2, 0, Math.PI * 2); g.fill();
+      }
+      const ends = [bp.start, bp.end];
+      for (const e of ends) {
+        if (!e) continue;
+        const [x, y] = sp(e.x, e.y, e.h);
+        g.strokeStyle = '#ffffff';
+        g.beginPath(); g.arc(Math.round(x), Math.round(y), 4, 0, Math.PI * 2); g.stroke();
+      }
+    } else if (this.phase === 'build' && LINE_TOOLS[this.tool] && this.mouse.inside) {
+      // cursor ghost
+      const [x, y] = sp(this.mouse.wx, this.mouse.wy, 0);
+      g.fillStyle = 'rgba(255,255,255,0.6)';
+      g.beginPath(); g.ellipse(Math.round(x), Math.round(y), 4, 2, 0, 0, Math.PI * 2); g.fill();
+      if (this.raised) {
+        const [, y1] = sp(this.mouse.wx, this.mouse.wy, RAISED_H);
+        g.fillRect(Math.round(x), Math.round(y1), 1, Math.round(y - y1));
+        g.beginPath(); g.ellipse(Math.round(x), Math.round(y1), 4, 2, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    // erase brush
+    if (this.phase === 'build' && this.mouse.inside && (this.tool === 'erase' || this.erasing || this.keys.has('shift_erase'))) {
+      const [x, y] = sp(this.mouse.wx, this.mouse.wy, 0);
+      g.strokeStyle = 'rgba(240,90,80,0.95)';
+      g.fillStyle = 'rgba(240,90,80,0.25)';
+      g.beginPath(); g.ellipse(Math.round(x), Math.round(y), 0.45 * 22.6, 0.45 * 11.3, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    // stop placement ghost
+    const sk = STOP_TOOLS[this.tool];
+    if (this.phase === 'build' && sk && this.mouse.inside) {
+      const r = canPlaceStop(this.world, this.plan, this.rules, sk, this.mouse.wx, this.mouse.wy);
+      if (r.at) {
+        const [x, y] = sp(r.at.x, r.at.y, r.at.h);
+        g.strokeStyle = r.ok ? '#ffffff' : '#e0534a';
+        g.lineWidth = 1;
+        const rad = sk === 'airport' ? 30 : sk === 'station' ? 18 : 9;
+        g.beginPath(); g.ellipse(Math.round(x), Math.round(y), rad, rad / 2, 0, 0, Math.PI * 2); g.stroke();
+      }
+    }
+    // office hover: who goes where
+    if (this.hoverBuilding >= 0) {
+      const b = this.world.buildings[this.hoverBuilding];
+      const [x, y] = sp(b.x + b.w / 2, b.y + b.d / 2, 0);
+      g.strokeStyle = 'rgba(255,255,255,0.8)';
+      g.beginPath(); g.ellipse(Math.round(x), Math.round(y), b.w * 12 + 6, b.d * 6 + 3, 0, 0, Math.PI * 2); g.stroke();
+    }
+    // stuck markers during run
+    if (this.sim) {
+      for (const b of this.world.buildings) {
+        if (!b.workers) continue;
+        const stuck = this.sim.people.some((p) => p.office === b && p.state === 'stuck');
+        if (!stuck) continue;
+        const [x, y] = sp(b.door.x, b.door.y, 2.2 + Math.sin(this.time * 6) * 0.05);
+        g.fillStyle = '#e0534a';
+        g.beginPath(); g.arc(Math.round(x), Math.round(y), 5, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#fff';
+        g.fillRect(Math.round(x) - 1, Math.round(y) - 3, 2, 4);
+        g.fillRect(Math.round(x) - 1, Math.round(y) + 2, 2, 1);
+      }
+    }
+    // particles
+    for (const p of this.particles) {
+      if (p.t < 0) continue;
+      const [x, y] = sp(p.x, p.y, p.h + (p.kind === 'heart' ? p.t * 1.2 : p.t * 0.4));
+      const a = clamp(1 - p.t / 1.2, 0, 1);
+      g.globalAlpha = a;
+      if (p.kind === 'heart') drawHeart(g, Math.round(x), Math.round(y));
+      else if (p.kind === 'puff') { g.fillStyle = '#f4efe6'; const r = 1 + p.t * 5; g.fillRect(Math.round(x - r), Math.round(y - r / 2), Math.round(r * 2), Math.round(r)); }
+      else { g.fillStyle = '#fff6c8'; for (let k = 0; k < 6; k++) { const an = k * 1.047 + p.t * 3; g.fillRect(Math.round(x + Math.cos(an) * p.t * 18), Math.round(y + Math.sin(an) * p.t * 9 - 6), 2, 2); } }
+      g.globalAlpha = 1;
+    }
+  }
+
+  private drawZone(g: CanvasRenderingContext2D, sp: (x: number, y: number, h?: number) => [number, number], z: { rule: string; x0: number; y0: number; x1: number; y1: number; from?: number; to?: number }) {
+    const pts = [sp(z.x0, z.y0), sp(z.x1, z.y0), sp(z.x1, z.y1), sp(z.x0, z.y1)];
+    const col = z.rule === 'noCars' ? [80, 160, 255] : z.rule === 'noRaised' ? [180, 120, 255] : z.rule === 'nature' ? [60, 200, 120] : z.rule === 'closure' ? [255, 150, 40] : [230, 80, 70];
+    const active = z.rule !== 'closure' || !this.sim || (this.sim.t >= (z.from ?? 0) && this.sim.t < (z.to ?? 999));
+    g.fillStyle = `rgba(${col},${this.phase === 'build' ? 0.16 : active ? 0.12 : 0.04})`;
+    g.strokeStyle = `rgba(${col},${active ? 0.9 : 0.35})`;
+    g.setLineDash([4, 3]);
+    g.beginPath(); g.moveTo(...pts[0]); for (const p of pts.slice(1)) g.lineTo(...p); g.closePath(); g.fill(); g.stroke();
+    g.setLineDash([]);
+  }
+}
+
+function isLoop(run: LineRun) {
+  const s = run.line.stops;
+  return s.length > 2 && s[0] === s[s.length - 1];
+}
+
+function quant(a: number) {
+  const n = 16;
+  return (Math.round((a / (Math.PI * 2)) * n) / n) * Math.PI * 2;
+}
+
+function drawHeart(g: CanvasRenderingContext2D, x: number, y: number) {
+  g.fillStyle = '#ff5f7e';
+  const rows = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+  rows.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') g.fillRect(x - 3 + i, y - 3 + j, 1, 1); }));
+  g.fillStyle = '#ffd0da';
+  g.fillRect(x - 2, y - 2, 1, 1);
+}
+
+export { stopName, STOP_FOR };

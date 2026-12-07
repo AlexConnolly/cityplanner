@@ -11,7 +11,7 @@ export class Network {
   clone(): Network {
     const n = new Network();
     for (const [k, v] of this.nodes) n.nodes.set(k, { ...v });
-    for (const [k, v] of this.edges) n.edges.set(k, { ...v, pts: v.pts.map((p) => ({ ...p })), cum: v.cum.slice(), tunnel: v.tunnel?.slice() });
+    for (const [k, v] of this.edges) n.edges.set(k, { ...v, pts: v.pts.map((p) => ({ ...p })), cum: v.cum.slice(), tunnel: v.tunnel?.slice(), locked: v.locked });
     for (const [k, v] of this.adj) n.adj.set(k, new Set(v));
     n.nextId = this.nextId;
     n.version = this.version;
@@ -98,8 +98,8 @@ export class Network {
     const tl = e.tunnel ? e.tunnel.slice(0, left.length) : undefined;
     const tr = e.tunnel ? e.tunnel.slice(e.tunnel.length - right.length) : undefined;
     this.removeEdgeKeepNodes(id);
-    if (left.length >= 2) this.addEdge(e.kind, left, e.a, n.id, tl);
-    if (right.length >= 2) this.addEdge(e.kind, right, n.id, e.b, tr);
+    if (left.length >= 2) this.addEdge(e.kind, left, e.a, n.id, tl).locked = e.locked;
+    if (right.length >= 2) this.addEdge(e.kind, right, n.id, e.b, tr).locked = e.locked;
     return n;
   }
 

@@ -1,0 +1,126 @@
+import { World } from '../sim/world';
+import { Plan, LineMode, StopKind } from '../sim/plan';
+import { parseMap } from '../sim/mapparse';
+import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
+import { Weather, SimConfig } from '../sim/sim';
+import { BuildRules, commitLine, planLine, tidy } from '../sim/build';
+import { cumulative } from '../sim/geom';
+
+export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
+export type Feature = 'raised' | 'tunnel' | 'intercity';
+
+export type BSpec =
+  | [kind: BuildingKind, x: number, y: number, w: number, d: number, people: number]
+  | [kind: BuildingKind, x: number, y: number, w: number, d: number, people: number, seed: number];
+
+export interface PlanJSON {
+  edges: { kind: LineKind; pts: number[][]; tunnel?: number[] }[];
+  stops: { id: number; kind: StopKind; x: number; y: number; h: number; ang: number }[];
+  lines: { mode: LineMode; stops: number[]; vehicles: number; color: number }[];
+}
+
+/** A reference solution expressed as build actions, replayed through the real builder. */
+export type SolStep =
+  | { draw: LineKind; pts: [number, number][]; raised?: boolean }
+  | { stop: StopKind; at: [number, number] }
+  | { line: LineMode; stops: [number, number][]; vehicles: number };
+
+export interface LevelDef {
+  id: number;
+  chapter: number;
+  name: string;
+  blurb: string;
+  map: string[];
+  buildings: BSpec[];
+  budget: number;
+  star2: number;
+  star3: number;
+  tools: ToolId[];
+  features?: Feature[];
+  limits?: { stops?: number; lines?: number; vehicles?: number; tiles?: Partial<Record<LineKind, number>> };
+  carShare: number;
+  weather?: Weather;
+  departSpread?: number;
+  zones?: Zone[];
+  maxTrees?: number;
+  maxCo2?: number;
+  events?: { at: number; office: number; workers: number }[];
+  prebuilt?: SolStep[];
+  solution: SolStep[];
+  hints?: string[];
+  newThings?: string[]; // shown with a NEW tag in the briefing
+  seed?: number;
+}
+
+export function makeWorld(def: LevelDef): World {
+  const m = parseMap(def.map);
+  const w = new World(m.W, m.H, m.tiles, def.seed ?? def.id * 101 + 7);
+  w.zones = def.zones ?? [];
+  def.buildings.forEach((b, i) => {
+    const [kind, x, y, bw, bd, people, seed] = b;
+    const isWork = kind === 'office' || kind === 'tower';
+    // doors face the viewer (+y side)
+    w.addBuilding({ kind, x, y, w: bw, d: bd, seed: seed ?? i * 7 + def.id * 13, workers: isWork ? people : 0, residents: isWork ? 0 : people, door: { x: x + bw / 2, y: y + bd + 0.25 } });
+  });
+  w.generateDecor();
+  return w;
+}
+
+export function rulesOf(def: LevelDef): BuildRules {
+  return { tunnels: !!def.features?.includes('tunnel'), zones: def.zones ?? [] };
+}
+
+export function simConfig(def: LevelDef, seed = 1): SimConfig {
+  return { carShare: def.carShare, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events };
+}
+
+export const VEHICLE_COST: Record<LineMode, number> = { bus: 4000, train: 15000, intercity: 30000, ferry: 8000, air: 35000 };
+
+/** Replay build steps through the same code path the player uses. Throws on any invalid step. */
+export function applySteps(world: World, plan: Plan, def: LevelDef, steps: SolStep[], locked = false) {
+  const rules = rulesOf(def);
+  for (const st of steps) {
+    if ('draw' in st) {
+      const bp = planLine(world, plan, rules, st.draw, !!st.raised, st.pts.map(([x, y]) => ({ x, y })));
+      if (!bp.valid) throw new Error(`Level ${def.id}: invalid ${st.draw} ${JSON.stringify(st.pts)}: ${bp.reasons.join('; ')}`);
+      const ids = commitLine(plan, bp);
+      if (locked) for (const id of ids) { const e = plan.net.edges.get(id); if (e) e.locked = true; }
+    } else if ('stop' in st) {
+      const s = placeStopAt(world, plan, def, st.stop, st.at[0], st.at[1]);
+      if (s && locked) s.locked = true;
+      if (!s) throw new Error(`Level ${def.id}: cannot place ${st.stop} at ${st.at}`);
+    } else {
+      const ids = st.stops.map(([x, y]) => {
+        let best = -1, bd = 1.2;
+        for (const s of plan.stops.values()) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s.id; } }
+        if (best < 0) throw new Error(`Level ${def.id}: no stop near ${x},${y}`);
+        return best;
+      });
+      const id = plan.nextId++;
+      plan.lines.set(id, { id, mode: st.line, stops: ids, vehicles: st.vehicles, color: plan.lines.size % 8, locked });
+    }
+  }
+  tidy(world, plan);
+}
+
+import { canPlaceStop, placeStop } from '../sim/build';
+function placeStopAt(world: World, plan: Plan, def: LevelDef, kind: StopKind, x: number, y: number) {
+  const r = canPlaceStop(world, plan, rulesOf(def), kind, x, y);
+  if (!r.ok || !r.at) return null;
+  return placeStop(plan, kind, r.at);
+}
+
+export function planFromJSON(j: PlanJSON): Plan {
+  const p = new Plan();
+  const net = p.net;
+  const nodeAt = (x: number, y: number, h: number) => net.findNode(x, y, h, 0.02) ?? net.addNode(x, y, h);
+  for (const e of j.edges) {
+    const pts: Pt3[] = e.pts.map(([x, y, h]) => ({ x, y, h }));
+    const a = nodeAt(pts[0].x, pts[0].y, pts[0].h), b = nodeAt(pts[pts.length - 1].x, pts[pts.length - 1].y, pts[pts.length - 1].h);
+    net.addEdge(e.kind, pts, a.id, b.id, e.tunnel ? e.tunnel.map(Boolean) : undefined);
+  }
+  for (const s of j.stops) { p.stops.set(s.id, { ...s }); p.nextId = Math.max(p.nextId, s.id + 1); }
+  for (const l of j.lines) { const id = p.nextId++; p.lines.set(id, { id, ...l, stops: l.stops.slice() }); }
+  void cumulative;
+  return p;
+}

@@ -10,6 +10,7 @@ export interface Stop {
   y: number;
   h: number;
   ang: number;
+  locked?: boolean;
 }
 
 export interface TLine {
@@ -18,6 +19,7 @@ export interface TLine {
   stops: number[];
   vehicles: number;
   color: number; // index into LINE_COLORS
+  locked?: boolean;
 }
 
 export const LINE_COLORS = ['#e8524a', '#3b82f6', '#f2b636', '#22a06b', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];

@@ -8,7 +8,7 @@ import { rng } from '../util';
 
 export const DT = 1 / 60; // minutes per step
 export const DEADLINE = 90; // 6:30pm
-export const END_TIME = 100;
+export const END_TIME = 90.01;
 
 export type Weather = 'clear' | 'rain' | 'snow' | 'fog';
 
@@ -68,8 +68,8 @@ export interface Person {
   replans: number;
 }
 
-interface Visit { stop: Stop; pos: EdgePos | null; }
-interface Hop { route: Route | null; path: Pt[] | null; cum: number[] | null; time: number; }
+export interface Visit { stop: Stop; pos: EdgePos | null; }
+export interface Hop { route: Route | null; path: Pt[] | null; cum: number[] | null; time: number; }
 
 export interface LineRun {
   line: TLine;
@@ -178,44 +178,8 @@ export class Sim {
   }
 
   private setupLines() {
-    for (const line of this.plan.lines.values()) {
-      const stops = line.stops.map((id) => this.plan.stops.get(id)).filter(Boolean) as Stop[];
-      const loop = stops.length > 2 && stops[0].id === stops[stops.length - 1].id;
-      const seq = loop ? stops.slice(0, -1) : stops;
-      const order = loop ? seq : [...seq, ...seq.slice(1, -1).reverse()];
-      const run: LineRun = { line, mode: line.mode, visits: [], hops: [], cycle: 0, headway: 0, ok: true, problem: '', vehicles: [] };
-      const net = line.mode === 'bus' ? this.roads : this.rails;
-      run.visits = order.map((stop) => ({
-        stop,
-        pos: line.mode === 'bus' || line.mode === 'train' || line.mode === 'intercity'
-          ? nearestEdgePos(this.plan.net, stop.x, stop.y, 0.5, (e) => e.kind === (line.mode === 'bus' ? 'road' : 'rail'))
-          : null,
-      }));
-      const vt = MODE_VEH[line.mode];
-      const v = VEH[vt].vmax;
-      for (let k = 0; k < run.visits.length; k++) {
-        const a = run.visits[k], b = run.visits[(k + 1) % run.visits.length];
-        let hop: Hop = { route: null, path: null, cum: null, time: Infinity };
-        if (line.mode === 'ferry') {
-          const path = waterPath(this.world, a.stop, b.stop);
-          if (path) { const cum = cumulative(path); hop = { route: null, path, cum, time: cum[cum.length - 1] / (v * 0.9) }; }
-        } else if (line.mode === 'air') {
-          const path = [{ x: a.stop.x, y: a.stop.y }, { x: b.stop.x, y: b.stop.y }];
-          const cum = cumulative(path);
-          hop = { route: null, path, cum, time: cum[1] / (v * 0.75) + 2 };
-        } else if (a.pos && b.pos) {
-          const r = route(net, a.pos, b.pos, () => true);
-          if (r) hop = { route: r, path: null, cum: null, time: r.time * (vt === 'bus' ? 1.25 : 1.1) * (v < 4 ? 3.6 / v : 1) };
-          if (r && vt !== 'bus') hop.time = routeLen(r) / (v * 0.8);
-        }
-        if (!isFinite(hop.time)) { run.ok = false; run.problem = `cannot reach ${stopName(this.plan, b.stop)}`; }
-        run.hops.push(hop);
-      }
-      run.cycle = run.hops.reduce((s, h) => s + h.time + DWELL[line.mode], 0);
-      run.headway = run.cycle / Math.max(1, line.vehicles);
-      this.runs.push(run);
-      if (run.ok) this.spawnLineVehicles(run);
-    }
+    this.runs = computeRuns(this.world, this.plan, this.roads, this.rails);
+    for (const run of this.runs) if (run.ok) this.spawnLineVehicles(run);
   }
 
   private spawnLineVehicles(run: LineRun) {
@@ -875,6 +839,65 @@ export function buildingAccess(plan: Plan, b: Building): EdgePos | null {
     }
   }
   return best;
+}
+
+/** Resolve every transit line into stop visits and routed hops. */
+export function computeRuns(world: World, plan: Plan, roads: LinkGraph, rails: LinkGraph): LineRun[] {
+  const runs: LineRun[] = [];
+  for (const line of plan.lines.values()) {
+    const stops = line.stops.map((id) => plan.stops.get(id)).filter(Boolean) as Stop[];
+    const loop = stops.length > 2 && stops[0].id === stops[stops.length - 1].id;
+    const seq = loop ? stops.slice(0, -1) : stops;
+    const order = loop ? seq : [...seq, ...seq.slice(1, -1).reverse()];
+    const run: LineRun = { line, mode: line.mode, visits: [], hops: [], cycle: 0, headway: 0, ok: true, problem: '', vehicles: [] };
+    const graph = line.mode === 'bus' ? roads : rails;
+    const onNet = line.mode === 'bus' || line.mode === 'train' || line.mode === 'intercity';
+    run.visits = order.map((stop) => ({
+      stop,
+      pos: onNet ? nearestEdgePos(plan.net, stop.x, stop.y, 0.5, (e) => e.kind === (line.mode === 'bus' ? 'road' : 'rail')) : null,
+    }));
+    const vt = MODE_VEH[line.mode];
+    const v = VEH[vt].vmax;
+    if (order.length < 2) { run.ok = false; run.problem = 'needs at least two stops'; }
+    for (let k = 0; k < run.visits.length && order.length >= 2; k++) {
+      const a = run.visits[k], b = run.visits[(k + 1) % run.visits.length];
+      let hop: Hop = { route: null, path: null, cum: null, time: Infinity };
+      if (line.mode === 'ferry') {
+        const path = waterPath(world, a.stop, b.stop);
+        if (path) { const cum = cumulative(path); hop = { route: null, path, cum, time: cum[cum.length - 1] / (v * 0.85) }; }
+      } else if (line.mode === 'air') {
+        const path = [{ x: a.stop.x, y: a.stop.y }, { x: b.stop.x, y: b.stop.y }];
+        const cum = cumulative(path);
+        hop = { route: null, path, cum, time: cum[1] / (v * 0.7) + 2 };
+      } else if (a.pos && b.pos) {
+        const r = route(graph, a.pos, b.pos, (l) => line.mode !== 'bus' || l.kind === 'road' || l.kind === 'highway');
+        if (r) hop = { route: r, path: null, cum: null, time: routeLen(r) / (v * (vt === 'bus' ? 0.75 : 0.85)) };
+      }
+      if (!isFinite(hop.time)) { run.ok = false; run.problem = `cannot reach ${stopName(plan, b.stop)}`; }
+      run.hops.push(hop);
+    }
+    run.cycle = run.hops.reduce((s, h) => s + h.time + DWELL[line.mode], 0);
+    run.headway = run.cycle / Math.max(1, line.vehicles);
+    runs.push(run);
+  }
+  return runs;
+}
+
+/** World polyline (with heights) for a hop, for drawing line routes. */
+export function hopPolyline(hop: Hop): { x: number; y: number; h: number }[] {
+  if (hop.path) return hop.path.map((p) => ({ x: p.x, y: p.y, h: 0 }));
+  const r = hop.route;
+  if (!r) return [];
+  const out: { x: number; y: number; h: number }[] = [];
+  r.links.forEach((l, i) => {
+    const a = i === 0 ? r.startP : 0, b = i === r.links.length - 1 ? r.endP : l.len;
+    for (let p = a; p <= b + 1e-6; p += 0.25) {
+      const s = l.dir === 1 ? p : l.len - p;
+      const q = sampleAt(l.e.pts, l.e.cum, Math.max(0, Math.min(l.len, s)));
+      out.push({ x: q.x, y: q.y, h: q.h });
+    }
+  });
+  return out;
 }
 
 function SPEED_ROAD_REF(l: Link) {

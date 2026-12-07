@@ -40,6 +40,7 @@ export interface NetEdge {
   cum: number[]; // cumulative arc length per sample
   len: number;
   tunnel?: boolean[]; // per sample: inside a mountain
+  locked?: boolean; // part of the existing city: cannot be removed, costs nothing
 }
 
 export type BuildingKind = 'house' | 'terrace' | 'apartment' | 'office' | 'tower' | 'shop' | 'deco';

@@ -360,6 +360,7 @@ export function eraseAt(world: World, plan: Plan, x: number, y: number, r: numbe
     if (Math.hypot(s.x - x, s.y - y) < r + 0.15) refund += removeStop(plan, s.id);
   }
   for (const e of [...net.edges.values()]) {
+    if (e.locked) continue;
     let s0 = Infinity, s1 = -Infinity;
     for (let i = 0; i < e.pts.length; i++) {
       if (Math.hypot(e.pts[i].x - x, e.pts[i].y - y) < r + HW[e.kind] * 0.5) { s0 = Math.min(s0, e.cum[i]); s1 = Math.max(s1, e.cum[i]); }
@@ -419,7 +420,7 @@ export function tidy(world: World, plan: Plan) {
       const adj = [...(net.adj.get(n.id) ?? [])];
       if (adj.length !== 2) continue;
       const e1 = net.edges.get(adj[0])!, e2 = net.edges.get(adj[1])!;
-      if (e1.kind !== e2.kind || e1.id === e2.id) continue;
+      if (e1.kind !== e2.kind || e1.id === e2.id || !!e1.locked !== !!e2.locked) continue;
       if (stopNear(plan, n.x, n.y)) continue;
       const p1 = e1.b === n.id ? e1.pts : e1.pts.slice().reverse();
       const t1 = e1.tunnel ? (e1.b === n.id ? e1.tunnel : e1.tunnel.slice().reverse()) : p1.map(() => false);
@@ -431,13 +432,14 @@ export function tidy(world: World, plan: Plan) {
       const pts = [...p1, ...p2.slice(1)];
       const tun = [...t1, ...t2.slice(1)];
       const kind = e1.kind;
+      const locked = e1.locked;
       net.removeEdge(e1.id);
       net.removeEdge(e2.id);
       if (!net.nodes.has(from) || !net.nodes.has(to)) {
         // removing edges dropped an orphaned endpoint: restore it
         for (const [id, p] of [[from, pts[0]], [to, pts[pts.length - 1]]] as const) if (!net.nodes.has(id)) { net.nodes.set(id, { id, x: p.x, y: p.y, h: p.h }); net.adj.set(id, new Set()); }
       }
-      net.addEdge(kind, pts, from, to, tun.some(Boolean) ? tun : undefined);
+      net.addEdge(kind, pts, from, to, tun.some(Boolean) ? tun : undefined).locked = locked;
       merged = true;
       break;
     }
@@ -452,7 +454,7 @@ function stopNear(plan: Plan, x: number, y: number) {
 
 export function removeStop(plan: Plan, id: number) {
   const s = plan.stops.get(id);
-  if (!s) return 0;
+  if (!s || s.locked) return 0;
   plan.stops.delete(id);
   for (const l of [...plan.lines.values()]) {
     l.stops = l.stops.filter((x, i, a) => x !== id && (i === 0 || a[i - 1] !== x));
@@ -535,8 +537,8 @@ function reattachStops(world: World, plan: Plan) {
 
 export function planCost(world: World, plan: Plan, vehicleCost: (mode: string) => number) {
   let c = 0;
-  for (const e of plan.net.edges.values()) c += edgeCost(world, e);
-  for (const s of plan.stops.values()) c += STOP_COST[s.kind];
+  for (const e of plan.net.edges.values()) if (!e.locked) c += edgeCost(world, e);
+  for (const s of plan.stops.values()) if (!s.locked) c += STOP_COST[s.kind];
   for (const l of plan.lines.values()) c += l.vehicles * vehicleCost(l.mode);
   return c;
 }
