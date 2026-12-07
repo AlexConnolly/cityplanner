@@ -44,6 +44,7 @@ const CLIFF: C3 = [132, 96, 66];
 const CLIFF_D: C3 = [104, 74, 52];
 
 export class Terrain {
+  snow = false;
   constructor(public W: number, public H: number, public tiles: Uint8Array, public seed: number) {}
   tile(x: number, y: number): number {
     const xi = Math.floor(x), yi = Math.floor(y);
@@ -231,6 +232,14 @@ function landColor(terr: Terrain, x: number, y: number, px: number, py: number):
   if (t === T.Park && n2 > 0.985) return hash2(px, py, 12) < 0.5 ? [236, 140, 170] : [244, 222, 100];
   if (t === T.Grass && n2 > 0.996) return [240, 236, 200];
   if ((t === T.Grass || t === T.Park) && n2 > 0.93 && hash2(px, py + 1, 11) > 0.93) return [c[0] * 1.12, c[1] * 1.1, c[2] * 0.95];
+  if (terr.snow && t !== T.Plaza) {
+    // patchy snow cover: grass shows through where the drift is thin
+    const v = vnoise(x * 0.7, y * 0.7, terr.seed + 5) * 0.75 + n2 * 0.25;
+    if (v > 0.2 + BAYER[(py & 3) * 4 + (px & 3)] * 0.08) {
+      const k = 0.94 + n1 * 0.08;
+      return [232 * k, 238 * k, 246 * k];
+    }
+  }
   return [c[0] * f, c[1] * f, c[2] * f];
 }
 

@@ -34,7 +34,8 @@ class AudioSys {
   settings = { music: 0.6, sfx: 0.8 };
   private last = new Map<string, number>();
   private track = 0;
-  tracks = ['music/track1.ogg', 'music/track2.ogg', 'music/track3.ogg'];
+  private musicKind: 'menu' | 'game' | null = null;
+  tracks = ['track1.ogg', 'track2.ogg', 'track3.ogg', 'track4.ogg'];
 
   init() {
     if (this.ctx) return;
@@ -89,21 +90,42 @@ class AudioSys {
     src.start();
   }
 
-  startMusic() {
-    if (!this.ctx || this.music) return;
-    const el = new Audio(`audio/${this.tracks[this.track]}`);
-    el.crossOrigin = 'anonymous';
-    this.music = el;
-    this.musicSrc = this.ctx.createMediaElementSource(el);
-    this.musicSrc.connect(this.musicGain);
-    el.addEventListener('ended', () => this.nextTrack());
-    el.play().catch(() => {});
+  /** 'menu' loops the menu theme; 'game' plays the in-game playlist. Crossfades between them. */
+  setMusic(kind: 'menu' | 'game') {
+    if (!this.ctx || this.musicKind === kind) return;
+    this.musicKind = kind;
+    const g = this.musicGain.gain, t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0, t + 0.6);
+    setTimeout(() => {
+      if (!this.music) {
+        this.music = new Audio();
+        this.musicSrc = this.ctx!.createMediaElementSource(this.music);
+        this.musicSrc.connect(this.musicGain);
+        this.music.addEventListener('ended', () => this.nextTrack());
+      }
+      this.music.loop = kind === 'menu';
+      if (kind === 'game') this.track = Math.floor(Math.random() * this.tracks.length);
+      this.music.src = `audio/music/${kind === 'menu' ? 'menu.ogg' : this.tracks[this.track]}`;
+      this.music.play().catch(() => {});
+      this.fadeMusicTo(1, 1.2);
+    }, 650);
+  }
+
+  /** Duck the music (0..1 of the user volume), e.g. under a result jingle. */
+  fadeMusicTo(level: number, secs = 0.5) {
+    if (!this.ctx) return;
+    const g = this.musicGain.gain, t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(this.settings.music * 0.55 * level, t + secs);
   }
 
   private nextTrack() {
-    if (!this.music) return;
+    if (!this.music || this.musicKind !== 'game') return;
     this.track = (this.track + 1) % this.tracks.length;
-    this.music.src = `audio/${this.tracks[this.track]}`;
+    this.music.src = `audio/music/${this.tracks[this.track]}`;
     this.music.play().catch(() => {});
   }
 
@@ -123,7 +145,7 @@ class AudioSys {
       a = { el, node, gain };
       this.amb.push(a);
     }
-    if (a) a.gain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.4);
+    if (a) a.gain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.6);
   }
 
   resume() {

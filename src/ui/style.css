@@ -67,7 +67,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 #hud-top > * { pointer-events: auto; }
 .chip { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
 .level-chip { flex-direction: column; align-items: flex-start; gap: 2px; max-width: 360px; }
-.level-chip .lv-num { font-family: 'Pix'; font-size: 16px; color: var(--accent-d); letter-spacing: 0.08em; text-transform: uppercase; }
+.level-chip .lv-num { font-family: 'Nunito'; font-weight: 900; font-size: 12px; color: var(--accent-d); letter-spacing: 0.08em; text-transform: uppercase; }
 .level-chip .lv-name { font-family: 'Pix'; font-size: 27px; line-height: 1; }
 .level-chip .lv-goal { font-size: 14px; color: var(--ink-soft); font-weight: 700; }
 .spacer { flex: 1; }
@@ -102,15 +102,15 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .tool:hover { background: var(--paper-2); transform: translateY(-3px); }
 .tool.active { background: #fff; box-shadow: 0 0 0 3px var(--accent), 0 6px 0 var(--accent-d); transform: translateY(-6px); }
 .tool img { image-rendering: pixelated; max-width: 68px; max-height: 50px; margin-bottom: 3px; }
-.tool .name { font-family: 'Pix'; font-size: 16px; white-space: nowrap; }
-.tool .key { position: absolute; top: 3px; left: 6px; font-family: 'Pix'; font-size: 14px; color: var(--ink-soft); }
-.tool .count { position: absolute; top: 3px; right: 5px; font-family: 'Pix'; font-size: 13px; background: var(--ink); color: #fff; padding: 1px 5px; border-radius: 8px; }
+.tool .name { font-family: 'Nunito'; font-weight: 800; font-size: 12px; white-space: nowrap; }
+.tool .key { position: absolute; top: 3px; left: 6px; font-family: 'Nunito'; font-weight: 900; font-size: 11px; color: var(--ink-soft); }
+.tool .count { position: absolute; top: 3px; right: 5px; font-family: 'Nunito'; font-weight: 900; font-size: 11px; background: var(--ink); color: #fff; padding: 1px 5px; border-radius: 8px; }
 .tool[disabled] { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; }
 .sep { width: 2px; align-self: stretch; margin: 6px 2px; background: var(--line); border-radius: 1px; }
 .level-toggle { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
 .level-toggle button { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 10px; font-family: 'Pix'; font-size: 18px; }
 .level-toggle button.on { background: var(--ink); color: #fff; }
-.level-toggle .hint { font-size: 14px; color: var(--ink-soft); text-align: center; font-family: 'Pix'; }
+.level-toggle .hint { font-size: 11px; color: var(--ink-soft); text-align: center; font-family: 'Nunito'; font-weight: 800; }
 
 #go { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .speed { display: flex; gap: 4px; padding: 6px; }
@@ -148,7 +148,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(0.85) translateY(20px); opacity: 0; } }
 .modal h2 { font-family: 'Pix'; font-size: 40px; font-weight: 400; margin: 0 0 4px; line-height: 1.05; }
-.modal .kicker { font-family: 'Pix'; font-size: 17px; color: var(--accent-d); letter-spacing: 0.1em; text-transform: uppercase; }
+.modal .kicker { font-family: 'Nunito'; font-weight: 900; font-size: 13px; color: var(--accent-d); letter-spacing: 0.1em; text-transform: uppercase; }
 .modal p { font-size: 16px; line-height: 1.45; margin: 10px 0; color: #3a475e; font-weight: 600; }
 .modal .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
 .rules { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
@@ -156,7 +156,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .rules li img { height: 22px; width: auto; flex: none; }
 .rules li .ico { width: 30px; display: flex; justify-content: center; flex: none; }
 .rules li.new { background: #fff1dc; outline: 2px dashed var(--accent); }
-.rules li .tag { margin-left: auto; font-family: 'Pix'; font-size: 15px; background: var(--accent); color: #fff; padding: 2px 8px; border-radius: 8px; }
+.rules li .tag { margin-left: auto; font-family: 'Nunito'; font-weight: 900; font-size: 11px; letter-spacing: 0.06em; background: var(--accent); color: #fff; padding: 2px 8px; border-radius: 8px; }
 .tools-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tools-row .t { display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 10px; background: #fff; box-shadow: 0 2px 0 var(--line); font-weight: 800; font-size: 13px; }
 .tools-row .t img { height: 26px; image-rendering: pixelated; }
@@ -202,7 +202,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .lvl:hover { transform: translateY(-4px); box-shadow: 0 8px 0 var(--line), 0 14px 22px rgba(0, 0, 0, 0.1); }
 .lvl .thumb { height: 110px; background: #7fb069 center / cover no-repeat; image-rendering: pixelated; position: relative; }
 .lvl .thumb .n { position: absolute; left: 8px; top: 8px; font-family: 'Pix'; font-size: 22px; color: #fff; background: rgba(36, 50, 74, 0.8); padding: 1px 9px; border-radius: 8px; }
-.lvl .thumb .badge { position: absolute; right: 8px; top: 8px; font-family: 'Pix'; font-size: 15px; color: #fff; background: var(--accent); padding: 2px 8px; border-radius: 8px; }
+.lvl .thumb .badge { position: absolute; right: 8px; top: 8px; font-family: 'Nunito'; font-weight: 900; font-size: 11px; letter-spacing: 0.06em; color: #fff; background: var(--accent); padding: 2px 8px; border-radius: 8px; }
 .lvl .t { font-family: 'Pix'; font-size: 22px; padding: 8px 12px 0; }
 .lvl .s { display: flex; gap: 4px; padding: 4px 12px 0; }
 .lvl .s img { width: 20px; height: auto; }

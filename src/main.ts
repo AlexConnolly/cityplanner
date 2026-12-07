@@ -1,5 +1,7 @@
 import './ui/style.css';
 import { App } from './ui/app';
+import { levelById } from './game/levels';
+import { applySteps } from './game/level';
 
 async function boot() {
   try {
@@ -10,5 +12,19 @@ async function boot() {
   const app = new App();
   (window as unknown as { app: App }).app = app;
   document.getElementById('loading')?.remove();
+  // dev: ?level=N opens a level, &sol=1 also builds its reference solution
+  const q = new URLSearchParams(location.search);
+  const def = levelById(Number(q.get('level')));
+  if (def) {
+    if (q.get('weather')) def.weather = q.get('weather') as typeof def.weather;
+    app.startLevel(def, false);
+    if (q.has('sol')) {
+      const g = app.game!;
+      applySteps(g.world, g.plan, def, def.solution);
+      g.r.networkChanged();
+      g.hooks.changed();
+      app.closeTopModal();
+    }
+  }
 }
 boot();

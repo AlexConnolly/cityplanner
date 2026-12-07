@@ -10,6 +10,7 @@ import { LINE_COLORS } from '../sim/plan';
 import { DEADLINE } from '../sim/sim';
 import { STOP_COST, BASE_COST } from '../sim/build';
 import { thumbnail } from './thumb';
+import { nightness } from '../render/renderer';
 
 type Screen = 'menu' | 'picker' | 'game';
 
@@ -55,7 +56,7 @@ export class App {
     audio.settings.music = save.settings.music;
     audio.settings.sfx = save.settings.sfx;
     // a click anywhere unlocks audio
-    const unlock = () => { audio.init(); audio.resume(); audio.startMusic(); removeEventListener('pointerdown', unlock); };
+    const unlock = () => { audio.init(); audio.resume(); removeEventListener('pointerdown', unlock); };
     addEventListener('pointerdown', unlock);
     this.showMenu();
     requestAnimationFrame((t) => this.loop(t));
@@ -66,6 +67,18 @@ export class App {
   }
 
   // ------------------------------------------------------------------ loop
+
+  private updateAudio() {
+    if (!audio.ctx) return;
+    audio.setMusic(this.screen === 'game' ? 'game' : 'menu');
+    const g = this.game;
+    const sim = g?.sim;
+    const night = sim ? nightness(sim.t) : 0;
+    const level = this.screen === 'game' && !document.hidden ? 1 : 0;
+    audio.ambience('birds', level * 0.55 * (1 - night));
+    audio.ambience('crickets', level * 0.5 * night);
+    audio.ambience('traffic', level * Math.min(0.7, (sim?.cars.length ?? 0) / 40));
+  }
 
   loop(t: number) {
     const dt = Math.min(0.1, (t - this.last) / 1000);
@@ -78,6 +91,7 @@ export class App {
       g.render();
     }
     if (this.fpsEl) this.fpsEl.textContent = `${Math.round(this.fps)} fps`;
+    this.updateAudio();
     requestAnimationFrame((tt) => this.loop(tt));
   }
 
@@ -171,7 +185,7 @@ export class App {
     this.modalOpen = !!this.ui.querySelector('.modal-wrap');
     sfx('close');
   }
-  private closeTopModal() {
+  closeTopModal() {
     const all = this.ui.querySelectorAll('.modal-wrap');
     const top = all[all.length - 1] as HTMLElement | undefined;
     if (top && !top.dataset.sticky) this.closeModal(top);
@@ -523,6 +537,8 @@ export class App {
     const next = levelById(def.id + 1);
     setTimeout(() => {
       sfx(r.success ? 'win' : 'lose');
+      audio.fadeMusicTo(0.25, 0.3);
+      setTimeout(() => audio.fadeMusicTo(1, 2), 4500);
       const starImg = pixIcon('star', '#f6b93b', 8);
       const goals = [
         { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },

@@ -4,7 +4,7 @@ import { T, Pt, HW, NetEdge } from './types';
 import { clamp } from '../util';
 
 export const CELL = 0.5; // tiles per walk cell
-export const WALK_SPEED = 0.5; // tiles per minute on open grass
+export const WALK_SPEED = 0.38; // tiles per minute on open grass
 
 const BLOCK = 0;
 

@@ -1,8 +1,10 @@
 import { World } from '../sim/world';
+import type { Weather } from '../sim/sim';
 import { T, NetEdge } from '../sim/types';
 import { Proj, toScreen, toWorld, LAND_H } from './iso';
 import { GroundScene, Terrain, groundProj, groundSize, renderTerrain, drawGroundLines, SegIndex, LineStyleCtx, HW } from './ground';
 import { bakeDeck, pillarSprite } from './deck';
+import { clearedTrees } from '../sim/build';
 import { buildingSprite, treeSprite, mountainSprite, propSprite } from './sprites';
 import { Sprite, makeCanvas } from './voxel';
 import { hash2, clamp, lerp, vnoise } from '../util';
@@ -58,6 +60,7 @@ export class Renderer {
   view = { x: 0, y: 0, w: 0, h: 0 }; // cache-px rect of the current frame
   dpr = 1;
   removedTrees = new Set<number>();
+  weather: Weather = 'clear';
   shadowScene!: GroundScene;
   lampSpots: { x: number; y: number }[] = [];
 
@@ -74,6 +77,7 @@ export class Renderer {
     this.world = world;
     this.P = groundProj(world.W, world.H);
     this.terr = new Terrain(world.W, world.H, world.tiles, world.seed);
+    this.terr.snow = this.weather === 'snow';
     const sz = groundSize(world.W, world.H);
     this.ground = makeCanvas(sz.w, sz.h);
     this.gctxGround = this.ground.getContext('2d') as CanvasRenderingContext2D;
@@ -167,18 +171,7 @@ export class Renderer {
     const ctx: LineStyleCtx = { junctionNodes, shadowIdx };
     // trees cleared by construction
     const prevRemoved = this.removedTrees;
-    this.removedTrees = new Set();
-    const anyIdx = new SegIndex(edges, () => true, 1);
-    w.trees.forEach((t, i) => {
-      const l = anyIdx.at(t.x, t.y);
-      if (!l) return;
-      for (const { e, i: si } of l) {
-        const a = e.pts[si], b = e.pts[si + 1];
-        const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
-        const tt = clamp(((t.x - a.x) * dx + (t.y - a.y) * dy) / L2, 0, 1);
-        if (Math.hypot(a.x + dx * tt - t.x, a.y + dy * tt - t.y) < HW[e.kind] + 0.2) { this.removedTrees.add(i); break; }
-      }
-    });
+    this.removedTrees = clearedTrees(w, edges);
     const treesChanged = prevRemoved.size !== this.removedTrees.size || [...this.removedTrees].some((i) => !prevRemoved.has(i));
     if (treesChanged) {
       this.shadowScene = this.groundScene();
@@ -311,18 +304,52 @@ export class Renderer {
     }
     if (overlay) overlay(g, { x: ix, y: iy });
     // lighting
-    const [tr, tg, tb] = tint(tod);
+    const wt = WEATHER_TINT[this.weather];
+    const [tr, tg, tb] = tint(tod).map((v, i) => (v * wt[i]) / 255);
     g.globalCompositeOperation = 'multiply';
     g.fillStyle = `rgb(${tr | 0},${tg | 0},${tb | 0})`;
     g.fillRect(0, 0, bw, bh);
     g.globalCompositeOperation = 'source-over';
     const night = nightness(tod);
     if (night > 0.01) this.glowPass(vis, dyn, ix, iy, bw, bh, night, time);
+    if (this.weather !== 'clear') this.drawWeather(g, ix, iy, bw, bh, time);
     // blit with sub-pixel offset for smooth scrolling
     const fx = (vx - ix) * s, fy = (vy - iy) * s;
     const sc = this.sctx;
     sc.imageSmoothingEnabled = false;
     sc.drawImage(this.buf, 0, 0, bw, bh, -fx, -fy, bw * s, bh * s);
+  }
+
+  /** Rain streaks, snowflakes or fog haze in buffer pixels, anchored to the world so they pan with it. */
+  private drawWeather(g: CanvasRenderingContext2D, ix: number, iy: number, bw: number, bh: number, time: number) {
+    const area = bw * bh;
+    if (this.weather === 'fog') {
+      const grd = g.createLinearGradient(0, 0, 0, bh);
+      grd.addColorStop(0, 'rgba(226,232,240,0.5)');
+      grd.addColorStop(1, 'rgba(226,232,240,0.22)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, bw, bh);
+      return;
+    }
+    const rain = this.weather === 'rain';
+    const n = Math.round(area / (rain ? 700 : 900));
+    g.fillStyle = rain ? 'rgba(206,220,240,0.55)' : 'rgba(255,255,255,0.9)';
+    for (let i = 0; i < n; i++) {
+      const hx = hash2(i, 1, 91), hy = hash2(i, 2, 91), hs = hash2(i, 3, 91);
+      if (rain) {
+        const sp = 260 + hs * 120;
+        const y = (((hy * 1000 + time * sp - iy) % bh) + bh) % bh;
+        const x = (((hx * 1000 - time * sp * 0.25 - ix) % bw) + bw) % bw;
+        g.fillRect(x | 0, y | 0, 1, 3 + ((hs * 3) | 0));
+        g.fillRect((x - 1) | 0, (y + 3) | 0, 1, 2);
+      } else {
+        const sp = 14 + hs * 16;
+        const y = (((hy * 1000 + time * sp - iy) % bh) + bh) % bh;
+        const x = (((hx * 1000 + Math.sin(time * 1.3 + i) * 6 - ix) % bw) + bw) % bw;
+        const sz = hs > 0.75 ? 2 : 1;
+        g.fillRect(x | 0, y | 0, sz, sz);
+      }
+    }
   }
 
   private visibleStatics(ix: number, iy: number, bw: number, bh: number) {
@@ -459,6 +486,8 @@ export function buildingHeight(b: { kind: string; seed: number }) {
 }
 
 /** Multiply tint by time of day (minutes after 17:00). */
+const WEATHER_TINT: Record<Weather, number[]> = { clear: [255, 255, 255], rain: [196, 206, 226], snow: [236, 240, 252], fog: [226, 230, 238] };
+
 export function tint(tod: number): [number, number, number] {
   const keys: [number, number[]][] = [
     [-60, [255, 248, 236]],

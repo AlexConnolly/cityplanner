@@ -2,9 +2,9 @@ import { World } from '../sim/world';
 import { Plan, LineMode, StopKind } from '../sim/plan';
 import { parseMap } from '../sim/mapparse';
 import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
-import { Weather, SimConfig } from '../sim/sim';
-import { BuildRules, commitLine, planLine, tidy } from '../sim/build';
-import { cumulative } from '../sim/geom';
+import type { Weather, SimConfig } from '../sim/sim';
+import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop } from '../sim/build';
+import type { Sim } from '../sim/sim';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
 export type Feature = 'raised' | 'tunnel' | 'intercity';
@@ -14,9 +14,9 @@ export type BSpec =
   | [kind: BuildingKind, x: number, y: number, w: number, d: number, people: number, seed: number];
 
 export interface PlanJSON {
-  edges: { kind: LineKind; pts: number[][]; tunnel?: number[] }[];
-  stops: { id: number; kind: StopKind; x: number; y: number; h: number; ang: number }[];
-  lines: { mode: LineMode; stops: number[]; vehicles: number; color: number }[];
+  edges: { kind: LineKind; pts: number[][]; tunnel?: number[]; locked?: boolean }[];
+  stops: { id: number; kind: StopKind; x: number; y: number; h: number; ang: number; locked?: boolean }[];
+  lines: { mode: LineMode; stops: number[]; vehicles: number; color: number; locked?: boolean }[];
 }
 
 /** A reference solution expressed as build actions, replayed through the real builder. */
@@ -47,6 +47,8 @@ export interface LevelDef {
   events?: { at: number; office: number; workers: number }[];
   prebuilt?: SolStep[];
   solution: SolStep[];
+  /** Naive designs that must fail: proof the level asks for the new idea. Never shown to players. */
+  traps?: SolStep[][];
   hints?: string[];
   newThings?: string[]; // shown with a NEW tag in the briefing
   seed?: number;
@@ -103,7 +105,6 @@ export function applySteps(world: World, plan: Plan, def: LevelDef, steps: SolSt
   tidy(world, plan);
 }
 
-import { canPlaceStop, placeStop } from '../sim/build';
 function placeStopAt(world: World, plan: Plan, def: LevelDef, kind: StopKind, x: number, y: number) {
   const r = canPlaceStop(world, plan, rulesOf(def), kind, x, y);
   if (!r.ok || !r.at) return null;
@@ -117,10 +118,50 @@ export function planFromJSON(j: PlanJSON): Plan {
   for (const e of j.edges) {
     const pts: Pt3[] = e.pts.map(([x, y, h]) => ({ x, y, h }));
     const a = nodeAt(pts[0].x, pts[0].y, pts[0].h), b = nodeAt(pts[pts.length - 1].x, pts[pts.length - 1].y, pts[pts.length - 1].h);
-    net.addEdge(e.kind, pts, a.id, b.id, e.tunnel ? e.tunnel.map(Boolean) : undefined);
+    const ne = net.addEdge(e.kind, pts, a.id, b.id, e.tunnel ? e.tunnel.map(Boolean) : undefined);
+    if (e.locked) ne.locked = true;
   }
   for (const s of j.stops) { p.stops.set(s.id, { ...s }); p.nextId = Math.max(p.nextId, s.id + 1); }
   for (const l of j.lines) { const id = p.nextId++; p.lines.set(id, { id, ...l, stops: l.stops.slice() }); }
-  void cumulative;
   return p;
+}
+
+export interface RunResult {
+  success: boolean;
+  onTime: number;
+  total: number;
+  late: number;
+  stuck: number;
+  cost: number;
+  stars: number;
+  trees: number;
+  co2: number;
+  avgTrip: number;
+  byMode: { walk: number; car: number; transit: number };
+  failReasons: string[];
+}
+
+export const levelCost = (world: World, plan: Plan) => planCost(world, plan, (m) => VEHICLE_COST[m as LineMode]);
+
+/** Protected trees cut by the player's own (unlocked) construction. */
+export function treesCut(world: World, plan: Plan) {
+  const edges = [...plan.net.edges.values()];
+  const base = clearedTrees(world, edges.filter((e) => e.locked));
+  let n = 0;
+  for (const i of clearedTrees(world, edges)) if (world.trees[i].nature && !base.has(i)) n++;
+  return n;
+}
+
+export function evaluate(def: LevelDef, world: World, plan: Plan, sim: Sim): RunResult {
+  const st = sim.stats();
+  const onTime = sim.onTime();
+  const cost = levelCost(world, plan);
+  const trees = treesCut(world, plan);
+  const fail: string[] = [];
+  if (onTime < st.total) fail.push(`${st.total - onTime} ${st.total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
+  if (def.maxTrees !== undefined && trees > def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${def.maxTrees})`);
+  if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions ${Math.round(sim.co2)} over the limit of ${def.maxCo2}`);
+  const success = fail.length === 0;
+  const stars = success ? (cost <= def.star3 ? 3 : cost <= def.star2 ? 2 : 1) : 0;
+  return { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail };
 }

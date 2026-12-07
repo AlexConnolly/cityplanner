@@ -7,7 +7,8 @@ import { Pt, Pt3, HW, LineKind, RAISED_H } from '../sim/types';
 import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy } from '../sim/build';
 import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
-import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps } from './level';
+import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult } from './level';
+export type { RunResult };
 import { sfx } from '../audio';
 import { clamp } from '../util';
 
@@ -21,20 +22,6 @@ export interface GameHooks {
   tip(x: number, y: number, html: string | null, bad?: boolean): void;
 }
 
-export interface RunResult {
-  success: boolean;
-  onTime: number;
-  total: number;
-  late: number;
-  stuck: number;
-  cost: number;
-  stars: number;
-  trees: number;
-  co2: number;
-  avgTrip: number;
-  byMode: { walk: number; car: number; transit: number };
-  failReasons: string[];
-}
 
 const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
 const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path' };
@@ -67,11 +54,11 @@ export class Game {
   private acc = 0;
   private lastHome = 0;
   private runsDirty = true;
-  treeBaseline = 0;
   time = 0;
   dragPan: { x: number; y: number; cx: number; cy: number } | null = null;
   camTarget = { x: 0, y: 0, scale: 2 };
   scaleF = 2;
+  fitScale = 2;
   keys = new Set<string>();
   result: RunResult | null = null;
 
@@ -82,8 +69,8 @@ export class Game {
     if (def.prebuilt) applySteps(this.world, this.plan, def, def.prebuilt, true);
     if (saved) this.plan = saved;
     this.world.net = this.plan.net;
+    r.weather = def.weather ?? 'clear';
     r.setWorld(this.world);
-    this.treeBaseline = this.natureTreesStanding();
     this.tool = def.tools.find((t) => t !== 'erase') ?? 'road';
     this.fitCamera();
     r.networkChanged();
@@ -96,16 +83,19 @@ export class Game {
     const cssW = innerWidth, cssH = innerHeight;
     const nativeW = (W + H) * 16 + 40, nativeH = (W + H) * 8 + 60;
     const dpr = this.r.dpr;
-    let s = Math.floor(Math.min((cssW * dpr) / nativeW, ((cssH - 40) * dpr) / nativeH) + 0.3);
-    // never shrink pixel art below 2x unless the screen is tiny
-    s = clamp(s, cssW * dpr >= 1200 ? 2 : 1, 6);
+    const fit = Math.min((cssW * dpr) / nativeW, ((cssH - 40) * dpr) / nativeH);
+    // whole pixels when the map fits at 2x or more; otherwise quarter steps so the map always fits
+    const s = fit >= 2 ? Math.min(6, Math.floor(fit + 0.15)) : Math.max(1, Math.floor(fit * 4) / 4);
+    this.fitScale = s;
     this.camTarget = { x: W / 2, y: H / 2 + 0.6, scale: s };
     this.scaleF = s;
     this.r.cam = { x: W / 2, y: H / 2 + 0.6, zoom: s / dpr };
   }
 
   zoomAt(dir: number, cssX: number, cssY: number) {
-    const ns = clamp(Math.round(this.camTarget.scale) + dir, 1, 6);
+    const levels = [...new Set([1, 2, 3, 4, 5, 6, this.fitScale])].sort((a, b) => a - b);
+    const cur = this.camTarget.scale;
+    const ns = dir > 0 ? levels.find((l) => l > cur + 1e-3) ?? cur : [...levels].reverse().find((l) => l < cur - 1e-3) ?? cur;
     if (ns === this.camTarget.scale) return;
     // keep the world point under the cursor fixed
     const [wx, wy] = this.r.screenToWorld(cssX, cssY);
@@ -140,15 +130,10 @@ export class Game {
   // ------------------------------------------------------------------ budget
 
   cost() {
-    return planCost(this.world, this.plan, (m) => VEHICLE_COST[m as LineMode]);
-  }
-  natureTreesStanding() {
-    let n = 0;
-    this.world.trees.forEach((t, i) => { if (t.nature && !this.r.removedTrees.has(i)) n++; });
-    return n;
+    return levelCost(this.world, this.plan);
   }
   treesCut() {
-    return this.treeBaseline - this.natureTreesStanding();
+    return treesCut(this.world, this.plan);
   }
   stopsUsed() {
     return [...this.plan.stops.values()].filter((s) => !s.locked).length;
@@ -541,18 +526,7 @@ export class Game {
   }
 
   private finish() {
-    const s = this.sim!;
-    const st = s.stats();
-    const onTime = s.onTime();
-    const cost = this.cost();
-    const trees = this.treesCut();
-    const fail: string[] = [];
-    if (onTime < st.total) fail.push(`${st.total - onTime} ${st.total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
-    if (this.def.maxTrees !== undefined && trees > this.def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${this.def.maxTrees})`);
-    if (this.def.maxCo2 !== undefined && s.co2 > this.def.maxCo2) fail.push(`Emissions ${Math.round(s.co2)} over the limit of ${this.def.maxCo2}`);
-    const success = fail.length === 0;
-    const stars = success ? (cost <= this.def.star3 ? 3 : cost <= this.def.star2 ? 2 : 1) : 0;
-    this.result = { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: s.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail };
+    this.result = evaluate(this.def, this.world, this.plan, this.sim!);
     this.phase = 'done';
     this.hooks.finished(this.result);
   }

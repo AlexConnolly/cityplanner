@@ -66,6 +66,7 @@ export interface Person {
   stopId: number;
   moving: boolean;
   replans: number;
+  routes?: Route[];
 }
 
 export interface Visit { stop: Stop; pos: EdgePos | null; }
@@ -115,6 +116,7 @@ export class Sim {
   busy = new Map<number, number>(); // junction node -> free at time
   stopWait = new Map<number, Person[]>();
   access = new Map<number, EdgePos | null>();
+  exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
   co2 = 0;
   vid = 1;
   done = false;
@@ -126,12 +128,15 @@ export class Sim {
 
   constructor(public world: World, public plan: Plan, public cfg: SimConfig) {
     this.rnd = rng(cfg.seed);
-    this.carF = cfg.weather === 'rain' ? 0.8 : cfg.weather === 'snow' ? 0.6 : 1;
+    this.carF = cfg.weather === 'rain' ? 0.8 : cfg.weather === 'snow' ? 0.6 : cfg.weather === 'fog' ? 0.85 : 1;
     this.walkF = cfg.weather === 'rain' ? 0.85 : cfg.weather === 'snow' ? 0.7 : 1;
     this.walk = new WalkGrid(world, plan);
     this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
     this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
-    for (const b of world.buildings) this.access.set(b.id, this.findAccess(b));
+    for (const b of world.buildings) {
+      this.access.set(b.id, this.findAccess(b));
+      if (b.workers > 0) this.exits.set(b.id, buildingAccesses(plan, b));
+    }
     this.setupLines();
     this.spawnPeople();
   }
@@ -209,9 +214,9 @@ export class Sim {
     if (isFinite(walkT)) best = { legs: [{ k: 'walk', to: p.home.door, key: homeKey }], mode: 'walk', cost: walkCost };
     // car
     if (p.hasCar && isOffice) {
-      const a = this.access.get(p.office.id), b = this.access.get(p.home.id);
-      if (a && b) {
-        const r = route(this.roads, a, b, (l) => !l.carBan && !this.roads.closed(l, this.t));
+      p.routes = this.carRoutes(p);
+      {
+        const r = p.routes[0];
         if (r) {
           const c = (r.time / this.carF + 1.5) * 1.2;
           if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
@@ -244,7 +249,7 @@ export class Sim {
     const heap = new MinHeap();
     for (const s of stops) {
       const w = toStop.get(s.id)!;
-      if (w < 30) { dist.set(s.id, w); prev.set(s.id, { from: -1 }); heap.push(s.id, w); }
+      if (w < 45) { dist.set(s.id, w); prev.set(s.id, { from: -1 }); heap.push(s.id, w); }
     }
     while (heap.size) {
       const [sid, d] = heap.pop();
@@ -492,19 +497,35 @@ export class Sim {
 
   // ---------------------------------------------------------------- cars
 
+  private carRoutes(p: Person) {
+    const b = this.access.get(p.home.id);
+    const out: Route[] = [];
+    if (!b) return out;
+    for (const a of this.exits.get(p.office.id) ?? []) {
+      const r = route(this.roads, a, b, (l) => !l.carBan && !this.roads.closed(l, this.t));
+      if (r) out.push(r);
+    }
+    return out.sort((x, y) => x.time - y.time);
+  }
+
   private trySpawnCar(p: Person) {
-    const a = this.access.get(p.office.id)!, b = this.access.get(p.home.id)!;
-    const r = route(this.roads, a, b, (l) => !l.carBan && !this.roads.closed(l, this.t));
-    if (!r) {
+    if (!p.routes) p.routes = this.carRoutes(p);
+    if (!p.routes.length) {
       // roads changed under us (closure): walk instead
       p.legs = [{ k: 'walk', to: p.home.door, key: 'b' + p.home.id }];
       p.leg = 0; p.mode = 'walk';
       this.startLeg(p);
       return;
     }
+    const best = p.routes[0].time;
+    let r: Route | null = null, lane = -1;
+    for (const c of p.routes) {
+      if (c.time > best * 1.6 + 2) break;
+      lane = this.bestLane(c.links[0], c.startP);
+      if (lane >= 0) { r = c; break; }
+    }
+    if (!r) { p.state = 'parkwait'; return; }
     const link = r.links[0];
-    const lane = this.bestLane(link, r.startP);
-    if (lane < 0) { p.state = 'parkwait'; return; }
     const v: Veh = {
       id: this.vid++, type: 'car', link, lane, p: r.startP, v: 0, vmax: VEH.car.vmax * this.carF, len: VEH.car.len, route: r.links, ri: 0, endP: r.endP,
       waitJ: 0, dwell: 0, color: p.color, x: 0, y: 0, h: 0, ang: 0, alive: true,
@@ -839,6 +860,23 @@ export function buildingAccess(plan: Plan, b: Building): EdgePos | null {
     }
   }
   return best;
+}
+
+/** Every road edge within reach of a building (nearest point on each), closest first. */
+export function buildingAccesses(plan: Plan, b: Building): EdgePos[] {
+  const out: { a: EdgePos; d: number }[] = [];
+  for (const e of plan.net.edges.values()) {
+    if (e.kind !== 'road') continue;
+    let bd = ACCESS_R, best = -1;
+    for (let i = 0; i < e.pts.length; i++) {
+      const p = e.pts[i];
+      if (p.h > 0.05 || (e.tunnel && e.tunnel[i])) continue;
+      const d = Math.hypot(Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), Math.max(b.y - p.y, 0, p.y - (b.y + b.d)));
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) out.push({ a: { e, s: e.cum[best] }, d: bd });
+  }
+  return out.sort((x, y) => x.d - y.d).map((x) => x.a);
 }
 
 /** Resolve every transit line into stop visits and routed hops. */

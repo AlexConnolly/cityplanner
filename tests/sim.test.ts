@@ -47,7 +47,7 @@ describe('sim', () => {
     draw(w, plan, 'rail', [[3, 11], [53, 11]]);
     const a = stop(w, plan, 'station', 5, 11);
     const b = stop(w, plan, 'station', 49, 11);
-    line(plan, 'train', [a.id, b.id], 1);
+    line(plan, 'train', [a.id, b.id], 2);
     const s = new Sim(w, plan, cfg(0));
     const st = s.runToEnd();
     expect(st.byMode.transit).toBeGreaterThan(30);

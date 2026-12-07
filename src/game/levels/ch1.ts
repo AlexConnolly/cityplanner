@@ -1,4 +1,19 @@
 import { LevelDef } from '../level';
+import { MapB, street, avenue } from './mapgen';
+
+const L2 = new MapB(36, 18, 2).line([[16, -1], [17, 9], [15.5, 19]], 2.4, '~').blob(8, 15.5, 3, 1.6, 'f').blob(27, 9, 3, 1.4, 'f').rows();
+const L3 = new MapB(32, 16, 3).line([[15, 0], [16.5, 8], [15, 16]], 2.6, '~').blob(9, 3, 3, 1.8, 'f').blob(22, 14.5, 3, 1.4, 'f').rows();
+const L4 = new MapB(32, 18, 4).rect(0, 0, 32, 2, 'f').rect(0, 16, 32, 18, 'f').blob(16, 9, 7.5, 7.6, '~', 0.12).rows();
+const L5 = new MapB(32, 18, 5).line([[-1, 8.5], [12, 9.5], [24.5, 8.5]], 3.2, '^', 0.5).blob(14, 2.5, 3, 1.6, 'f').blob(20, 15.5, 4, 1.6, 'f').rows();
+const L6 = new MapB(36, 18, 6).line([[12, -1], [13, 9], [12, 19]], 2.4, '~').blob(19, 9, 2.5, 1.5, 'f').rows();
+const L7 = (() => { const m = new MapB(36, 16, 7).rect(13, 0, 21, 16, 'p'); m.line([[17, -1], [17.5, 8], [16.5, 17]], 2, '~').blob(15, 3, 1.6, 1.4, 'f').blob(19, 13, 1.5, 1.4, 'f'); return m.rows(); })();
+const L8 = new MapB(36, 18, 8).line([[17, -1], [18.5, 9], [17, 19]], 2.2, '~').blob(9, 15.5, 3, 1.4, 'f').blob(9, 1.8, 3, 1.2, 'f').rows();
+const L9 = new MapB(34, 18, 9).line([[21, -1], [20.5, 9], [21.5, 19]], 2.4, '~').blob(10, 3, 3, 1.5, 'f').blob(9, 15, 3, 1.5, ',').rows();
+const L10 = (() => {
+  const m = new MapB(36, 20, 10).line([[17, -1], [18, 10], [16.5, 21]], 2.6, '~').line([[24, 13.2], [37, 13]], 2.4, '^', 0.4);
+  m.rect(3, 13, 11, 20, 'p').blob(7, 16.5, 2, 1.6, '~');
+  return m.rows();
+})();
 
 export const CH1: LevelDef[] = [
   {
@@ -32,5 +47,159 @@ export const CH1: LevelDef[] = [
     carShare: 1,
     hints: ['Hold the left mouse button and drag from the office to the houses.', 'Right-click and drag to erase.', 'Press Start when you are ready.'],
     solution: [{ draw: 'road', pts: [[5.6, 7], [27.5, 7]] }],
+  },
+  {
+    id: 2, chapter: 1, name: 'Branching Out',
+    blurb: 'Two streets of houses, one office. Roads that meet make a junction, so one road can split to reach both streets.',
+    map: L2,
+    buildings: [['office', 3, 8, 2, 2, 48], ...street('house', 24, 4.5, 4, 2.2, 3), ...street('house', 24, 13.5, 4, 2.2, 3)],
+    budget: 65000, star2: 50000, star3: 43000,
+    tools: ['road', 'erase'],
+    carShare: 1,
+    hints: ['Start a new road on top of an existing one to branch off it.', 'Houses need a road close to their front door.'],
+    newThings: ['Junctions: start or end a road on another road to join them'],
+    solution: [
+      { draw: 'road', pts: [[5.6, 9], [20, 9]] },
+      { draw: 'road', pts: [[20, 9], [23, 4.5], [33.5, 4.5]] },
+      { draw: 'road', pts: [[20, 9], [23, 13.5], [33.5, 13.5]] },
+    ],
+  },
+  {
+    id: 3, chapter: 1, name: 'Footbridge',
+    blurb: 'Nobody here owns a car. People happily walk, but they cannot swim. Footpaths are cheap and people walk faster on them.',
+    map: L3,
+    buildings: [['office', 3, 7, 2, 2, 30], ...street('house', 23, 8, 3, 2.2, 5)],
+    budget: 8000, star2: 5000, star3: 3000,
+    tools: ['path', 'erase'],
+    carShare: 0,
+    hints: ['A footpath across water becomes a footbridge automatically.', 'You only pay for what you build: the cheapest design that works earns 3 stars.'],
+    newThings: ['Footpaths: people walk 60% faster on them'],
+    solution: [{ draw: 'path', pts: [[13, 9.5], [19, 9.5]] }],
+  },
+  {
+    id: 4, chapter: 1, name: 'Around the Lake',
+    blurb: 'The lake is lovely, the woods are thick and the walk home is long. Find the cheapest way to get everyone home on foot.',
+    map: L4,
+    buildings: [['office', 2, 8, 2, 2, 40], ...avenue('house', 28, 3, 4, 3.2, 5)],
+    budget: 16000, star2: 12000, star3: 9000,
+    tools: ['path', 'erase'],
+    carShare: 0,
+    departSpread: 12,
+    hints: ['Woods slow walkers down. A path through them is much faster.', 'A long bridge costs three times as much per tile as a path on land.'],
+    solution: [{ draw: 'path', pts: [[3, 10.5], [8, 16.6], [24, 16.6], [28, 14], [28, 2]] }],
+    traps: [[]],
+  },
+  {
+    id: 5, chapter: 1, name: 'Mountain Pass',
+    blurb: 'A ridge splits the valley. Cars cannot climb mountains, so the road has to find the way around.',
+    map: L5,
+    buildings: [['office', 4, 2, 2, 2, 40], ...street('house', 3, 14.5, 4, 2.2, 5)],
+    budget: 66000, star2: 54000, star3: 46000,
+    tools: ['road', 'erase'],
+    carShare: 1,
+    hints: ['Mountains block roads and walkers.', 'Smooth curves are shorter than sharp zig-zags.'],
+    newThings: ['Mountains block every kind of line'],
+    solution: [{ draw: 'road', pts: [[5, 4.9], [24, 5], [28, 9], [24, 14.5], [2, 14.5]] }],
+  },
+  {
+    id: 6, chapter: 1, name: 'Split Shift',
+    blurb: 'Two big offices clock off together. One road can only carry so many cars. Give the traffic more than one way home.',
+    map: L6,
+    buildings: [['office', 2, 2, 2, 2, 130], ['office', 2, 13, 2, 2, 130], ...street('apartment', 20, 4.75, 4, 3, 16, 2, 2), ...street('apartment', 20, 12.75, 4, 3, 16, 2, 2)],
+    budget: 95000, star2: 74000, star3: 64000,
+    tools: ['road', 'erase'],
+    carShare: 1,
+    hints: ['Watch the traffic: cars queue when a road is full.', 'Two separate roads carry twice the cars.'],
+    newThings: ['Traffic: every road has a limit'],
+    solution: [
+      { draw: 'road', pts: [[4.6, 3.5], [10, 4.75], [33.5, 4.75]] },
+      { draw: 'road', pts: [[4.6, 14], [10, 12.75], [33.5, 12.75]] },
+      { draw: 'road', pts: [[33.5, 4.75], [33.5, 12.75]] },
+    ],
+    traps: [[
+      { draw: 'road', pts: [[3, 4.6], [3, 12.4]] },
+      { draw: 'road', pts: [[3, 8.5], [19, 8.5], [33.5, 8.5]] },
+      { draw: 'road', pts: [[33.5, 4.75], [33.5, 12.75]] },
+      { draw: 'road', pts: [[33.5, 4.75], [19, 4.75]] },
+      { draw: 'road', pts: [[33.5, 12.75], [19, 12.75]] },
+    ]],
+  },
+  {
+    id: 7, chapter: 1, name: 'Over the Park',
+    blurb: 'The town loves its park and nothing may be built on it. A raised road can fly over the top.',
+    map: L7,
+    zones: [{ rule: 'nature', x0: 13, y0: 0, x1: 21, y1: 16 }],
+    buildings: [['office', 2, 6, 2, 2, 40], ...street('house', 26, 8.6, 4, 2.2, 5)],
+    budget: 55000, star2: 45000, star3: 38000,
+    tools: ['road', 'erase'],
+    features: ['raised'],
+    carShare: 1,
+    hints: ['Toggle Raised (R) before drawing to build on pillars.', 'Raised roads ramp down to meet the ground at their ends.'],
+    newThings: ['Raised roads: fly over parks, rivers and other lines'],
+    solution: [
+      { draw: 'road', pts: [[4.6, 8.6], [10.5, 8.6]] },
+      { draw: 'road', pts: [[10.5, 8.6], [23.5, 8.6]], raised: true },
+      { draw: 'road', pts: [[23.5, 8.6], [34.5, 8.6]] },
+    ],
+  },
+  {
+    id: 8, chapter: 1, name: 'Rainy Rush',
+    blurb: 'It is pouring. Cars crawl in the rain and the whole office wants to leave at once.',
+    map: L8,
+    weather: 'rain',
+    buildings: [['office', 3, 8, 2, 2, 240], ...street('terrace', 21, 4.5, 4, 3, 15, 2, 1), ...street('terrace', 21, 13.5, 4, 3, 15, 2, 1)],
+    budget: 85000, star2: 66000, star3: 58000,
+    tools: ['road', 'erase'],
+    features: ['raised'],
+    carShare: 1,
+    hints: ['A big office sends cars out on every road that touches it.'],
+    newThings: ['Weather: rain slows cars and walkers'],
+    solution: [
+      { draw: 'road', pts: [[4, 7.4], [12, 4.5], [33.5, 4.5]] },
+      { draw: 'road', pts: [[4, 10.6], [12, 13.5], [33.5, 13.5]] },
+    ],
+    traps: [[
+      { draw: 'road', pts: [[5.6, 9], [19, 9]] },
+      { draw: 'road', pts: [[19, 4.5], [19, 13.5]] },
+      { draw: 'road', pts: [[19, 4.5], [33.5, 4.5]] },
+      { draw: 'road', pts: [[19, 13.5], [33.5, 13.5]] },
+    ]],
+  },
+  {
+    id: 9, chapter: 1, name: 'Half and Half',
+    blurb: 'Half the town drives and half walks. Road is limited this time, so put it where it counts.',
+    map: L9,
+    buildings: [['office', 13, 8, 2, 2, 60], ...street('house', 3, 9, 3, 2.2, 5), ...avenue('house', 27, 3, 4, 3.4, 5)],
+    budget: 40000, star2: 31000, star3: 26000,
+    tools: ['road', 'path', 'erase'],
+    limits: { tiles: { road: 26 } },
+    carShare: 0.5,
+    hints: ['People without a car walk, even along roads.', 'Walkers cross roads and make cars wait.'],
+    newThings: ['Limits: some levels cap how much you can build'],
+    solution: [
+      { draw: 'road', pts: [[15.6, 9], [27, 9]] },
+      { draw: 'road', pts: [[27, 2.5], [27, 16]] },
+    ],
+  },
+  {
+    id: 10, chapter: 1, name: 'Riverside Fair',
+    blurb: 'The fair closes at five and the whole valley heads home: river, ridge and park in the way. Everything you have learned, at once.',
+    map: L10,
+    zones: [{ rule: 'nature', x0: 3, y0: 13, x1: 11, y1: 20 }],
+    buildings: [
+      ['office', 3, 3, 2, 2, 70], ['office', 9, 7, 2, 2, 70],
+      ...street('house', 24, 5, 5, 2.2, 5), ...street('terrace', 25, 17.5, 3, 3, 8, 2, 1), ...street('house', 12.5, 12, 2, 2, 6),
+    ],
+    budget: 95000, star2: 75000, star3: 64000,
+    tools: ['road', 'path', 'erase'],
+    features: ['raised'],
+    carShare: 0.7,
+    departSpread: 10,
+    hints: ['Mix roads for drivers and paths for walkers.'],
+    solution: [
+      { draw: 'road', pts: [[5.6, 4.5], [10, 6.2], [23, 5], [34.5, 5]] },
+      { draw: 'road', pts: [[20, 5.4], [21, 17.5], [34.5, 17.5]] },
+      { draw: 'road', pts: [[20.6, 12], [11.5, 12]] },
+    ],
   },
 ];

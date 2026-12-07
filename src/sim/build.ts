@@ -142,6 +142,7 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
     if (hitsBuilding(world, p.x, p.y, HW[kind] * 0.8)) { bad[i] = true; reasons.add('Blocked by a building'); }
     if (zoneAt(rules.zones, p.x, p.y, 'noBuild')) { bad[i] = true; reasons.add('Construction is not allowed here'); }
     if (p.h > 0.35 && zoneAt(rules.zones, p.x, p.y, 'noRaised')) { bad[i] = true; reasons.add('No raised structures in this area'); }
+    if (p.h < 0.35 && !tunnel[i] && zoneAt(rules.zones, p.x, p.y, 'nature')) { bad[i] = true; reasons.add('Protected nature: cross it raised'); }
   }
   if (rules.tunnels) {
     // a tunnel must end at ground level on both sides
@@ -541,4 +542,27 @@ export function planCost(world: World, plan: Plan, vehicleCost: (mode: string) =
   for (const s of plan.stops.values()) if (!s.locked) c += STOP_COST[s.kind];
   for (const l of plan.lines.values()) c += l.vehicles * vehicleCost(l.mode);
   return c;
+}
+
+/** Indices of trees removed by construction (anything within an edge's half width). */
+export function clearedTrees(world: World, edges: NetEdge[]): Set<number> {
+  const out = new Set<number>();
+  const idx = new SegIndex(edges, () => true, 1);
+  world.trees.forEach((t, i) => {
+    const l = idx.at(t.x, t.y);
+    if (!l) return;
+    for (const { e, i: si } of l) {
+      const a = e.pts[si], b = e.pts[si + 1];
+      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
+      const tt = clamp(((t.x - a.x) * dx + (t.y - a.y) * dy) / L2, 0, 1);
+      if (Math.hypot(a.x + dx * tt - t.x, a.y + dy * tt - t.y) < HW[e.kind] + 0.2) { out.add(i); break; }
+    }
+  });
+  return out;
+}
+
+export function natureTreesCut(world: World, plan: Plan) {
+  let n = 0;
+  for (const i of clearedTrees(world, [...plan.net.edges.values()])) if (world.trees[i].nature) n++;
+  return n;
 }

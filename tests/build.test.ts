@@ -4,6 +4,7 @@ import { Plan } from '../src/sim/plan';
 import { parseMap } from '../src/sim/mapparse';
 import { planLine, commitLine, eraseAt, BuildRules } from '../src/sim/build';
 import { LineKind } from '../src/sim/types';
+import { planFromJSON } from '../src/game/level';
 
 function setup(rows?: string[]) {
   const m = parseMap(rows ?? Array.from({ length: 20 }, () => '.'.repeat(30)));
@@ -17,6 +18,20 @@ function draw(s: ReturnType<typeof setup>, kind: LineKind, pts: [number, number]
 }
 
 describe('build', () => {
+  it('saved designs keep prebuilt lines locked', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [12, 5]]);
+    for (const e of s.plan.net.edges.values()) e.locked = true;
+    draw(s, 'road', [[7, 8], [14, 8]]);
+    const back = planFromJSON(JSON.parse(JSON.stringify(s.plan.toJSON())));
+    expect([...back.net.edges.values()].map((e) => !!e.locked).sort()).toEqual([false, true]);
+  });
+  it('nature zones refuse ground lines but allow raised ones', () => {
+    const s = setup();
+    s.rules.zones = [{ rule: 'nature', x0: 8, y0: 0, x1: 12, y1: 20 }];
+    expect(draw(s, 'road', [[2, 5], [18, 5]]).valid).toBe(false);
+    expect(draw(s, 'road', [[2, 5], [18, 5]], true).valid).toBe(true);
+  });
   it('draws a straight road', () => {
     const s = setup();
     const bp = draw(s, 'road', [[2, 5], [12, 5]]);
