@@ -725,6 +725,18 @@ export class Sim {
     v.ang = ang;
   }
 
+  /** Pose of a train car `back` tiles behind the front, following the track back along the route. */
+  trainCar(v: Veh, back: number) {
+    const c = Math.cos(v.ang), n = Math.sin(v.ang);
+    if (!v.link) return { x: v.x - c * back, y: v.y - n * back, h: v.h, ang: v.ang };
+    let i = v.ri, p = v.p - back;
+    while (p < 0 && i > 0) p += v.route[--i].len;
+    const l = v.route[i];
+    const q = sampleAt(l.e.pts, l.e.cum, Math.max(0, Math.min(l.len, l.dir === 1 ? p : l.len - p)));
+    const ang = l.dir === 1 ? q.ang : q.ang + Math.PI, ex = Math.min(0, p);
+    return { x: q.x + Math.cos(ang) * ex - Math.sin(ang) * 0.18, y: q.y + Math.sin(ang) * ex + Math.cos(ang) * 0.18, h: q.h, ang };
+  }
+
   private updateCongestion() {
     for (const g of [this.roads, this.rails]) for (const l of g.links) {
       const free = l.len / l.vmax;

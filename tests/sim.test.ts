@@ -83,6 +83,36 @@ describe('sim', () => {
     expect(st.byMode.transit).toBeGreaterThan(30);
     expect(s.onTime()).toBe(40);
   });
+  it('train cars follow the track round a bend', () => {
+    const w = makeWorld(grass(40, 24));
+    office(w, 2, 2, 30);
+    for (let i = 0; i < 6; i++) house(w, 30 + (i % 3) * 2, 16 + Math.floor(i / 3) * 3, 5);
+    const plan = new Plan();
+    draw(w, plan, 'rail', [[3, 6], [26, 6], [26, 22]]);
+    const a = stop(w, plan, 'station', 6, 6);
+    const b = stop(w, plan, 'station', 26, 19);
+    line(plan, 'train', [a.id, b.id], 1);
+    const s = new Sim(w, plan, cfg(0));
+    const segs = [...plan.net.edges.values()].flatMap((e) => e.pts.slice(1).map((q, i) => [e.pts[i], q]));
+    const off = (x: number, y: number) => Math.min(...segs.map(([p, q]) => {
+      const dx = q.x - p.x, dy = q.y - p.y, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x - p.x - t * dx, y - p.y - t * dy);
+    }));
+    let worst = 0, turned = 0;
+    for (let i = 0; i < 4000 && s.t < 30; i++) {
+      s.tick();
+      for (const v of s.runs[0].vehicles) {
+        if (!v.link) continue;
+        for (const back of [1.38, 2.76]) {
+          const c = s.trainCar(v, back);
+          worst = Math.max(worst, off(c.x, c.y));
+          turned = Math.max(turned, Math.abs(Math.sin(c.ang - v.ang)));
+        }
+      }
+    }
+    expect(worst).toBeLessThan(0.25);
+    expect(turned).toBeGreaterThan(0.5);
+  });
   it('ferries cross water that blocks walking', () => {
     const rows = grass(40, 14).map((r) => r.slice(0, 15) + '~~~~~~~~~~' + r.slice(25));
     const w = makeWorld(rows);

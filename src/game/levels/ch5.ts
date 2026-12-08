@@ -153,7 +153,7 @@ export const CH5: LevelDef[] = [
     blurb: 'Two towns face each other across the river. Each has an office, each has homes, and half the people work on the wrong side.',
     map: L44,
     buildings: [['office', 3.2, 5, 2, 2, 160], ['office', 54.8, 5, 2, 2, 160], ...street('apartment', 3, 19, 4, 3, 20, 2, 2), ...street('apartment', 45, 19, 4, 3, 20, 2, 2)],
-    budget: 290000, star2: 265000, star3: 240000,
+    budget: 290000, star2: 265000, star3: 242000,
     tools: ['road', 'rail', 'station', 'bus', 'line', 'path', 'erase'],
     features: ['raised'],
     carShare: 0.5,

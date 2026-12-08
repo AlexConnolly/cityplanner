@@ -715,10 +715,9 @@ export class Game {
         if (v.type === 'train' || v.type === 'intercity') {
           // a train is a short consist of cars
           for (let c = 2; c >= 0; c--) {
-            const off = c * 1.38;
-            const cx = v.x - Math.cos(v.ang) * off, cy = v.y - Math.sin(v.ang) * off;
-            const [tx, ty] = toScreen(P, cx, cy, LAND_H + v.h);
-            dyn.push({ key: this.underRoof(cx, cy, v.h) ?? this.r.onDeck(cx, cy, v.h, cx + cy + (v.h > 0.3 ? 0.5 : 0) + 0.01), spr: set.dirs[dirIndex(v.ang)], x: tx, y: ty });
+            const car = c ? this.sim.trainCar(v, c * 1.38) : v;
+            const [tx, ty] = toScreen(P, car.x, car.y, LAND_H + car.h);
+            dyn.push({ key: this.underRoof(car.x, car.y, car.h) ?? this.r.onDeck(car.x, car.y, car.h, car.x + car.y + (car.h > 0.3 ? 0.5 : 0) + 0.01), spr: set.dirs[dirIndex(car.ang)], x: tx, y: ty });
           }
         } else dyn.push({ key: v.type === 'plane' ? key : this.r.onDeck(v.x, v.y, v.h, key), spr: set.dirs[dirIndex(v.ang)], x: sx, y: sy });
       }
@@ -745,11 +744,14 @@ export class Game {
         queuePos.set(p.stopId, k + 1);
         const st = this.plan.stops.get(p.stopId);
         if (!st) continue;
-        const ring = Math.floor(k / 8), a = (k % 8) * 0.78 + ring * 0.4;
-        const rr = 0.25 + ring * 0.16;
-        const side = st.kind === 'bus' ? 0.62 : st.kind === 'station' ? 0.9 : 0.5;
-        x = st.x - Math.sin(st.ang) * side + Math.cos(a) * rr * 0.6;
-        y = st.y + Math.cos(st.ang) * side + Math.sin(a) * rr * 0.6;
+        // loose rows along the kerb or platform, each person nudged by a fixed amount
+        const per = st.kind === 'station' ? 10 : 6;
+        const j1 = (((p.id * 2654435761) >>> 0) / 4294967296 - 0.5) * 0.09, j2 = (((p.id * 40503 + 7) * 2246822519 >>> 0) / 4294967296 - 0.5) * 0.07;
+        const along = ((k % per) - (per - 1) / 2) * 0.15 + (Math.floor(k / per) % 2) * 0.075 + j1;
+        const side = (st.kind === 'bus' ? 0.6 : st.kind === 'station' ? 0.85 : 0.5) + Math.floor(k / per) * 0.13 + j2;
+        const c = Math.cos(st.ang), n = Math.sin(st.ang);
+        x = st.x - n * side + c * along;
+        y = st.y + c * side + n * along;
         h = st.kind === 'station' ? st.h : 0;
       } else if (p.state === 'parkwait' || p.state === 'stuck' || (p.state === 'office' && this.sim.t >= p.depart - 0.5)) {
         // the crowd at the door is capped; the office badge carries the full count
