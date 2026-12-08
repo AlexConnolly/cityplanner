@@ -9,7 +9,7 @@ const L15 = (() => { const m = new MapB(46, 20, 15).rect(2, 5, 12, 15, '#').line
 
 const L16 = new MapB(42, 18, 16).line([[22, -1], [23, 9], [21.5, 19]], 2.2, '~').blob(16, 15, 3, 1.6, 'f').blob(36, 15, 4, 1.6, ',').rows();
 const L17 = new MapB(50, 18, 17).line([[24, -1], [25, 9], [23.5, 19]], 2.6, '~').blob(14, 3, 4, 1.5, 'f').blob(36, 15, 4, 1.6, 'f').rows();
-const L18 = new MapB(42, 18, 18).line([[19, -1], [20, 9], [18.5, 19]], 2.4, '~').blob(10, 15.5, 4, 1.5, 'f').blob(31, 2, 4, 1.4, 'f').rows();
+const L18 = new MapB(46, 16, 18).line([[20, -1], [21, 8], [19.5, 17]], 2.2, '~').blob(10, 14, 4, 1.4, 'f').blob(27, 2, 3.5, 1.3, 'f').rows();
 const L19 = new MapB(44, 20, 19).line([[0, 10], [14, 11], [22, 9], [30, 10.5], [44, 10]], 2.4, '~').blob(36, 3, 3, 1.4, 'f').rows();
 const L20 = (() => {
   const m = new MapB(48, 26, 20).line([[21, -1], [22, 12], [20, 27]], 2.6, '~').blob(33, 13, 3.5, 2.6, '~');
@@ -181,29 +181,38 @@ export const CH2: LevelDef[] = [
     ]],
   },
   {
-    id: 18, chapter: 2, name: 'Snow Day',
-    blurb: 'Snow overnight. Cars creep along at half speed, but the buses have snow tyres and keep their timetable.',
+    id: 18, chapter: 2, name: 'Two Doors',
+    blurb: 'The new head office has doors on every side. Two hundred and thirty people drive home, and a car park only empties as fast as the road outside lets it.',
     map: L18,
-    weather: 'snow',
-    buildings: [['office', 3, 7, 2, 2, 160], ...street('house', 26, 4.5, 6, 2.2, 7), ...street('house', 26, 13.5, 6, 2.2, 6)],
-    budget: 100000, star2: 84000, star3: 72000,
-    tools: ['road', 'bus', 'line', 'erase'],
+    buildings: [['office', 4, 7, 2, 2, 230], ...street('apartment', 34.5, 4.4, 4, 2.6, 15, 2, 2), ...street('apartment', 34.5, 11.6, 4, 2.6, 15, 2, 2)],
+    budget: 120000, star2: 100000, star3: 85000,
+    tools: ['road', 'highway', 'erase'],
     features: ['raised'],
-    carShare: 0.7,
-    hints: ['Snow slows cars and walkers. Buses keep their speed.'],
-    newThings: ['Snow: cars slow right down'],
+    carShare: 1,
+    hints: ['Watch the office: the queue starts at its door.', 'A building can use every road beside it at once.'],
     solution: [
-      { draw: 'road', pts: [[5.6, 8], [24, 8], [24, 4.5], [40, 4.5]] },
-      { draw: 'road', pts: [[24, 8], [24, 13.5], [40, 13.5]] },
-      { stop: 'bus', at: [7.5, 8] },
-      { stop: 'bus', at: [30, 4.5] },
-      { stop: 'bus', at: [30, 13.5] },
-      { line: 'bus', stops: [[7.5, 8], [30, 4.5], [30, 13.5]], vehicles: 3 },
+      { draw: 'road', pts: [[33, 4.4], [45.5, 4.4]] },
+      { draw: 'road', pts: [[33, 11.6], [45.5, 11.6]] },
+      { draw: 'road', pts: [[33, 4.4], [33, 11.6]] },
+      { draw: 'road', pts: [[5, 9.6], [33, 9.6]] },
+      { draw: 'road', pts: [[5, 6.4], [33, 6.4]] },
     ],
-    traps: [[
-      { draw: 'road', pts: [[5.6, 8], [24, 8], [24, 4.5], [40, 4.5]] },
-      { draw: 'road', pts: [[24, 8], [24, 13.5], [40, 13.5]] },
-    ]],
+    traps: [
+      [
+        { draw: 'road', pts: [[33, 4.4], [45.5, 4.4]] },
+        { draw: 'road', pts: [[33, 11.6], [45.5, 11.6]] },
+        { draw: 'road', pts: [[33, 4.4], [33, 11.6]] },
+        { draw: 'road', pts: [[5, 9.6], [33, 9.6]] },
+      ],
+      [
+        { draw: 'road', pts: [[33, 4.4], [45.5, 4.4]] },
+        { draw: 'road', pts: [[33, 11.6], [45.5, 11.6]] },
+        { draw: 'road', pts: [[33, 4.4], [33, 11.6]] },
+        { draw: 'road', pts: [[5, 9.6], [8, 9.6]] },
+        { draw: 'highway', pts: [[8, 9.6], [33, 9.6]] },
+      ],
+    ],
+    trapWhy: ['jam', 'jam'],
   },
   {
     id: 19, chapter: 2, name: 'Concert Night',

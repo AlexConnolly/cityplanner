@@ -269,6 +269,7 @@ export const CH5: LevelDef[] = [
     features: ['raised'],
     carShare: 0,
     hints: ['The stadium empties at 5:25.', 'Snow slows everything on the roads. Trains keep running.'],
+    newThings: ['Snow: cars slow right down'],
     solution: [
       { draw: 'rail', pts: [[8.5, 20], [8.5, 11.2]] },
       { draw: 'rail', pts: [[8.5, 11.2], [47, 11.2]] },
