@@ -7,7 +7,7 @@ const L4 = new MapB(32, 18, 4).rect(0, 0, 32, 2, 'f').rect(0, 16, 32, 18, 'f').b
 const L5 = new MapB(32, 18, 5).line([[-1, 8.5], [12, 9.5], [24.5, 8.5]], 3.2, '^', 0.5).blob(14, 2.5, 3, 1.6, 'f').blob(20, 15.5, 4, 1.6, 'f').rows();
 const L6 = new MapB(36, 18, 6).line([[12, -1], [13, 9], [12, 19]], 2.4, '~').blob(19, 9, 2.5, 1.5, 'f').rows();
 const L7 = (() => { const m = new MapB(36, 16, 7).rect(13, 0, 21, 16, 'p'); m.line([[17, -1], [17.5, 8], [16.5, 17]], 2, '~').blob(15, 3, 1.6, 1.4, 'f').blob(19, 13, 1.5, 1.4, 'f'); return m.rows(); })();
-const L8 = new MapB(36, 18, 8).line([[17, -1], [18.5, 9], [17, 19]], 2.2, '~').blob(9, 15.5, 3, 1.4, 'f').blob(9, 1.8, 3, 1.2, 'f').rows();
+const L8 = new MapB(40, 18, 8).blob(4, 14, 2.6, 1.8, 'f').blob(28, 1.4, 3, 1, 'f').blob(37.5, 16, 1.8, 1.2, '~').blob(10, 15.5, 1.6, 1, 'f').rows();
 const L9 = new MapB(34, 18, 9).line([[21, -1], [20.5, 9], [21.5, 19]], 2.4, '~').blob(10, 3, 3, 1.5, 'f').blob(9, 15, 3, 1.5, ',').rows();
 const L10 = (() => {
   const m = new MapB(36, 20, 10).line([[17, -1], [18, 10], [16.5, 21]], 2.6, '~').line([[24, 13.2], [37, 13]], 2.4, '^', 0.4);
@@ -143,27 +143,27 @@ export const CH1: LevelDef[] = [
     ],
   },
   {
-    id: 8, chapter: 1, name: 'Rainy Rush',
-    blurb: 'It is pouring. Cars crawl in the rain and the whole office wants to leave at once.',
+    id: 8, chapter: 1, name: 'Crossing Time',
+    blurb: 'The office sits between a car-free old town and a new estate where everyone drives. Nearly five hundred people clock off over half an hour, and the walkers all head the same way.',
     map: L8,
-    weather: 'rain',
-    buildings: [['office', 3, 8, 2, 2, 240], ...street('terrace', 21, 4.5, 4, 3, 15, 2, 1), ...street('terrace', 21, 13.5, 4, 3, 15, 2, 1)],
-    budget: 85000, star2: 66000, star3: 58000,
+    zones: [{ rule: 'noCars', x0: 13, y0: 10.5, x1: 27, y1: 17 }],
+    buildings: [['office', 8, 5, 2, 2, 480], ['apartment', 15, 11.5, 2, 2, 80], ['apartment', 19, 11.5, 2, 2, 80], ['apartment', 15, 14.6, 2, 2, 80], ['apartment', 19, 14.6, 2, 2, 80], ...avenue('house', 33, 3, 4, 3, 20)],
+    budget: 48000, star2: 38000, star3: 33000,
     tools: ['road', 'erase'],
     features: ['raised'],
     carShare: 1,
-    hints: ['A big office sends cars out on every road that touches it.'],
-    newThings: ['Weather: rain slows cars and walkers'],
+    departSpread: 30,
+    hints: ['Watch where the walkers go when they leave the office.', 'A road on any side of a building reaches it.'],
+    newThings: ['Crossings: walkers crossing a road make the cars wait'],
     solution: [
-      { draw: 'road', pts: [[4, 7.4], [12, 4.5], [33.5, 4.5]] },
-      { draw: 'road', pts: [[4, 10.6], [12, 13.5], [33.5, 13.5]] },
+      { draw: 'road', pts: [[7, 4.4], [33, 4.4]] },
+      { draw: 'road', pts: [[33, 2], [33, 14.5]] },
     ],
     traps: [[
-      { draw: 'road', pts: [[5.6, 9], [19, 9]] },
-      { draw: 'road', pts: [[19, 4.5], [19, 13.5]] },
-      { draw: 'road', pts: [[19, 4.5], [33.5, 4.5]] },
-      { draw: 'road', pts: [[19, 13.5], [33.5, 13.5]] },
+      { draw: 'road', pts: [[7, 7.6], [33, 7.6]] },
+      { draw: 'road', pts: [[33, 2], [33, 14.5]] },
     ]],
+    trapWhy: ['cross'],
   },
   {
     id: 9, chapter: 1, name: 'Half and Half',

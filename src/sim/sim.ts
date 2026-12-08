@@ -87,6 +87,8 @@ export interface LostCause {
 const CK = 1e9;
 const C_KIND = ['jam', 'junction', 'cross', 'closure', 'jam', 'stop', 'exit', 'jam'] as const;
 const C_JUNCTION = 1, C_CROSS = 2, C_CLOSURE = 3, C_JAM = 4, C_STOP = 5, C_EXIT = 6, C_RAILJAM = 7;
+/** Cause key for walkers crossing edge eid at s. */
+export const crossKey = (eid: number, s: number) => C_CROSS * CK + eid * 1000 + Math.round(s);
 
 export interface Visit { stop: Stop; pos: EdgePos | null; }
 export interface Hop { route: Route | null; path: Pt[] | null; cum: number[] | null; time: number; }
@@ -132,6 +134,7 @@ export class Sim {
   runs: LineRun[] = [];
   blockers = new Map<number, { s: number; n: number }[]>(); // edge id -> pedestrians on the road
   queues = new Map<number, Veh[]>(); // junction node -> waiting vehicles
+  private exitBlame = new Map<number, { key: number; t: number }>(); // office id -> what last held its car park queue
   busy = new Map<number, number>(); // junction node -> free at time
   stopWait = new Map<number, Person[]>();
   access = new Map<number, EdgePos | null>();
@@ -661,7 +664,7 @@ export class Sim {
     if (i > 0) {
       const lead = lane[i - 1];
       limit = lead.p - lead.len - MIN_GAP;
-      cause = lead.cause || jam + l.id;
+      cause = lead.cause || lead.held || jam + l.id;
     } else {
       const isLast = v.ri >= v.route.length - 1;
       if (isLast) limit = v.endP;
@@ -692,7 +695,7 @@ export class Sim {
             if (r > room) { room = r; tail = t; }
           }
           limit = l.len + Math.max(-0.05, room);
-          cause = tail?.cause || jam + nl.id;
+          cause = tail?.cause || tail?.held || jam + nl.id;
         }
         if (hold < limit) { limit = hold; cause = C_CLOSURE * CK + nl.id; }
       }
@@ -707,7 +710,7 @@ export class Sim {
       const pc = l.dir === 1 ? b.s : l.len - b.s;
       if (pc > v.p + 0.02 && pc - 0.32 < limit) {
         limit = pc - 0.32;
-        cause = C_CROSS * CK + l.e.id * 1000 + Math.round(b.s);
+        cause = crossKey(l.e.id, b.s);
       }
     }
     const gap = limit - v.p;
@@ -717,6 +720,7 @@ export class Sim {
     if (v.v < 0) v.v = 0;
     v.cause = v.v < v.vmax * 0.25 && gap < 0.6 ? cause : 0;
     if (v.cause) {
+      v.held = v.cause;
       const p = (v as any).person as Person | undefined;
       if (p) this.lose(p, v.cause);
       else for (const q of (v as TVeh).pax ?? []) this.lose(q, v.cause);
@@ -763,15 +767,22 @@ export class Sim {
     v.ang = ang;
   }
 
-  /** A car park queue is the fault of whatever holds up the traffic outside it, if anything does. */
+  /** A car park queue is the fault of whatever last held up the traffic outside it; the backlog outlasts the hold by a while. */
   private exitCause(p: Person) {
     const r = p.routes?.[0];
     if (r) {
-      let near: Veh | undefined, d = 1;
-      for (const ln of r.links[0].lanes) for (const v of ln) if (Math.abs(v.p - r.startP) < d) { d = Math.abs(v.p - r.startP); near = v; }
-      if (near?.cause) return near.cause;
+      const e = r.links[0].e, at = r.links[0].dir === 1 ? r.startP : r.links[0].len - r.startP;
+      const walker = this.blockers.get(e.id)?.find((x) => Math.abs(x.s - at) < 3);
+      let key = walker ? crossKey(e.id, walker.s) : 0;
+      if (!key) {
+        let near: Veh | undefined, d = 2;
+        for (const ln of r.links[0].lanes) for (const v of ln) if (Math.abs(v.p - r.startP) < d) { d = Math.abs(v.p - r.startP); near = v; }
+        key = near?.cause || near?.held || 0;
+      }
+      if (key) { this.exitBlame.set(p.office.id, { key, t: this.t }); return key; }
     }
-    return C_EXIT * CK + p.office.id;
+    const b = this.exitBlame.get(p.office.id);
+    return b && this.t - b.t < 10 ? b.key : C_EXIT * CK + p.office.id;
   }
 
   private lose(p: Person, key: number) {

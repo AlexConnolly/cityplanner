@@ -22,6 +22,8 @@ export interface Veh {
   color: number;
   /** What is holding it up this step, as a cause key (0 when moving freely). */
   cause?: number;
+  /** The last thing that held it up; a queue keeps the cause that formed it. */
+  held?: number;
   // render state
   x: number;
   y: number;

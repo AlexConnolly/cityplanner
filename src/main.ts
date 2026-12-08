@@ -12,15 +12,16 @@ async function boot() {
   const app = new App();
   (window as unknown as { app: App }).app = app;
   document.getElementById('loading')?.remove();
-  // dev: ?level=N opens a level, &sol=1 also builds its reference solution
+  // dev: ?level=N opens a level, &sol=1 also builds its reference solution, &trap=N builds trap N
   const q = new URLSearchParams(location.search);
   const def = levelById(Number(q.get('level')));
   if (def) {
     if (q.get('weather')) def.weather = q.get('weather') as typeof def.weather;
     app.startLevel(def, false);
-    if (q.has('sol')) {
+    const steps = q.has('trap') ? def.traps?.[Number(q.get('trap'))] : q.has('sol') ? def.solution : undefined;
+    if (steps) {
       const g = app.game!;
-      applySteps(g.world, g.plan, def, def.solution);
+      applySteps(g.world, g.plan, def, steps);
       g.afterEdit();
       app.closeTopModal();
     }

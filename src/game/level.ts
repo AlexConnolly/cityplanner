@@ -52,6 +52,8 @@ export interface LevelDef {
   solution: SolStep[];
   /** Naive designs that must fail: proof the level asks for the new idea. Never shown to players. */
   traps?: SolStep[][];
+  /** What each trap's results should blame first, in the same order as traps. */
+  trapWhy?: LostCause['kind'][];
   hints?: string[];
   newThings?: string[]; // shown with a NEW tag in the briefing
   seed?: number;

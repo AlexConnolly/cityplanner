@@ -5,7 +5,8 @@ import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR, VEHICLE_WORD } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
 import { planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
-import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute } from '../sim/sim';
+import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute, crossKey } from '../sim/sim';
+import { sampleAt } from '../sim/geom';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
 export type { RunResult };
@@ -842,6 +843,22 @@ export class Game {
         for (const side of [-1, 1]) {
           const [x, y] = sp(v.x - c * d - s * w * side, v.y - s * d + c * w * side, -LAND_H + 0.05);
           g.fillRect(Math.round(x), Math.round(y), 2, 1);
+        }
+      }
+    }
+    // crossings: a zebra where walkers are on the road, red while it holds up a car
+    if (this.sim) {
+      const held = new Set(this.sim.cars.map((v) => v.cause));
+      for (const [eid, list] of this.sim.blockers) {
+        const e = this.plan.net.edges.get(eid);
+        if (!e) continue;
+        for (const b of list) {
+          const q = sampleAt(e.pts, e.cum, b.s), c = Math.cos(q.ang), n = Math.sin(q.ang);
+          g.fillStyle = held.has(crossKey(eid, b.s)) ? '#e0534a' : '#f4f1e8';
+          for (let k = -2; k <= 2; k++) for (let t = -4; t <= 4; t++) {
+            const [x, y] = sp(q.x + c * t * 0.04 - n * k * 0.13, q.y + n * t * 0.04 + c * k * 0.13, q.h);
+            g.fillRect(Math.round(x), Math.round(y), 1, 1);
+          }
         }
       }
     }

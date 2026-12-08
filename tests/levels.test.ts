@@ -37,9 +37,10 @@ describe.each(LEVELS.filter((l) => !only || only.includes(l.id)).map((l) => [l.i
     expect(r.success).toBe(false);
   });
 
-  it.each((def.traps ?? []).map((t, i) => [i, t] as const))('trap %i fails', (_i, steps) => {
+  it.each((def.traps ?? []).map((t, i) => [i, t] as const))('trap %i fails', (i, steps) => {
     const { r } = run(def, steps);
     expect(r.success).toBe(false);
+    if (def.trapWhy?.[i]) expect(r.causes[0]?.kind).toBe(def.trapWhy[i]);
   });
 
   it('reference solution earns stars within every limit', () => {
