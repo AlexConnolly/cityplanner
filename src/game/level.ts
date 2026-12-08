@@ -4,7 +4,8 @@ import { parseMap } from '../sim/mapparse';
 import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
 import type { Weather, SimConfig } from '../sim/sim';
 import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
-import type { Sim, LostCause } from '../sim/sim';
+import { SHOW_TIME } from '../sim/sim';
+import type { Sim, LostCause, Person } from '../sim/sim';
 import { fmtCo2 } from '../util';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
@@ -139,8 +140,9 @@ export function planFromJSON(j: PlanJSON): Plan {
 
 export interface RunResult {
   success: boolean;
-  onTime: number;
+  onTime: number; // workers
   total: number;
+  fans: { onTime: number; total: number };
   late: number;
   stuck: number;
   cost: number;
@@ -166,14 +168,18 @@ export function treesCut(world: World, plan: Plan) {
 
 export function evaluate(def: LevelDef, world: World, plan: Plan, sim: Sim): RunResult {
   const st = sim.stats();
-  const onTime = sim.onTime();
+  const ok = (p: Person) => p.state === 'home' && p.arrived <= p.due;
+  const fanPeople = sim.people.filter((p) => p.due === SHOW_TIME);
+  const fans = { onTime: fanPeople.filter(ok).length, total: fanPeople.length };
+  const total = st.total - fans.total, onTime = sim.onTime() - fans.onTime;
   const cost = levelCost(world, plan);
   const trees = treesCut(world, plan);
   const fail: string[] = [];
-  if (onTime < st.total) fail.push(`${st.total - onTime} ${st.total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
+  if (onTime < total) fail.push(`${total - onTime} ${total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
+  if (fans.onTime < fans.total) fail.push(`${fans.total - fans.onTime} ${fans.total - fans.onTime === 1 ? 'fan' : 'fans'} missed the 6:00 show`);
   if (def.maxTrees !== undefined && trees > def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${def.maxTrees})`);
   if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions of ${fmtCo2(sim.co2)} went over the ${fmtCo2(def.maxCo2)} limit`);
   const success = fail.length === 0;
   const stars = success ? (cost <= def.star3 ? 3 : cost <= def.star2 ? 2 : 1) : 0;
-  return { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail, causes: success ? [] : sim.lostReport() };
+  return { success, onTime, total, fans, late: st.total - onTime - fans.onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail, causes: success ? [] : sim.lostReport() };
 }

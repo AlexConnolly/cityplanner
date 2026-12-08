@@ -92,6 +92,8 @@ export const C = {
   runwayLight: c('runwayLight', [196, 188, 150], [255, 226, 140]),
   personSkin: c('personSkin', [236, 196, 160]),
   stationRoof: c('stationRoof', [70, 140, 120]),
+  arenaRoof: c('arenaRoof', [47, 178, 138]),
+  fanPurple: c('fanPurple', [138, 79, 209]),
 };
 
 export const VPT = 16; // voxels per tile
@@ -142,7 +144,7 @@ function pitchedRoof(m: VoxelModel, x0: number, y0: number, x1: number, y1: numb
 }
 
 export interface BuildingSpec {
-  kind: 'house' | 'terrace' | 'apartment' | 'office' | 'tower' | 'shop';
+  kind: 'house' | 'terrace' | 'apartment' | 'office' | 'tower' | 'shop' | 'arena';
   w: number; // footprint in tiles
   d: number;
   seed: number;
@@ -221,6 +223,33 @@ export function buildingModel(spec: BuildingSpec): VoxelModel {
       m.box(2, 2, h, W - 2, D - 2, h + 1, C.concreteDark);
       m.box(W / 2 - 3, D / 2 - 3, h + 1, W / 2 + 3, D / 2 + 3, h + 4, C.steel);
       m.box(5, 5, h + 1, 8, 8, h + 3, C.ac);
+      return m;
+    }
+    case 'arena': {
+      const m = new VoxelModel(W, D, 30);
+      const cx = W / 2, cy = D / 2, rx = W / 2 - 3, ry = D / 2 - 3, h = 13;
+      const inside = (x: number, y: number, k: number) => ((x + 0.5 - cx) / (rx - k)) ** 2 + ((y + 0.5 - cy) / (ry - k)) ** 2 <= 1;
+      m.box(1, 1, 0, W - 1, D - 1, 1, C.concreteDark);
+      // stands: an oval wall with a band of arches round the concourse, a pitch inside
+      m.box(0, 0, 1, W, D, h, (x, y, z) => {
+        if (!inside(x, y, 0)) return -1;
+        if (inside(x, y, 9)) return z === 1 ? C.grassTop : -1;
+        if (inside(x, y, 2)) return z < 3 + (9 - 2) ? C.concrete : -1;
+        if (z >= 3 && z <= 6) return Math.floor(Math.atan2(y + 0.5 - cy, x + 0.5 - cx) * 9) % 2 ? C.window : C.cream;
+        return z % 4 === 0 ? C.sand : C.cream;
+      });
+      // canopy roof over the stands, open above the pitch
+      m.box(0, 0, h, W, D, h + 2, (x, y, z) => (inside(x, y, -1) && !inside(x, y, z === h ? 9 : 8) ? C.arenaRoof : -1));
+      // the purple show sign over the front gates
+      m.box(cx - 9, D - 4, 4, cx + 9, D - 3, 10, (x, y, z) => (z === 4 || z === 9 || x === cx - 9 || x === cx + 8 || (x + z) % 3 ? C.fanPurple : C.lampGlow));
+      m.box(cx - 8, D - 4, 1, cx - 7, D - 3, 4, C.steel);
+      m.box(cx + 7, D - 4, 1, cx + 8, D - 3, 4, C.steel);
+      const flags = [C.flowerYellow, C.fanPurple, C.awningRed, C.fanPurple, C.flowerYellow];
+      flags.forEach((f, i) => {
+        const fx = 8 + Math.round((i * (W - 16)) / (flags.length - 1));
+        m.box(fx, 3, h, fx + 1, 4, h + 9, C.steel);
+        m.box(fx + 1, 3, h + 6, fx + 5, 4, h + 9, f);
+      });
       return m;
     }
     case 'tower': {
@@ -303,7 +332,7 @@ export function treeModel(kind: TreeKind, seed: number): VoxelModel {
 // --- vehicles ----------------------------------------------------------------
 // Modelled facing +x. Anchor at the centre.
 
-export const CAR_COLORS = [C.carRed, C.carBlue, C.carYellow, C.carWhite, C.carGreen, C.carBlack, C.carOrange, C.carTeal];
+export const CAR_COLORS = [C.carRed, C.carBlue, C.carYellow, C.carWhite, C.carGreen, C.carBlack, C.carOrange, C.carTeal, C.fanPurple];
 
 export function carModel(color: number): VoxelModel {
   const m = new VoxelModel(8, 5, 5);

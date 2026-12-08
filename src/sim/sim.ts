@@ -11,6 +11,7 @@ export const DEADLINE = 90; // 6:30pm
 export const END_TIME = 90.01;
 export const SHOW_TIME = 60; // 6:00pm: fans must be at the arena
 export const FAN_SPREAD = 30;
+export const FAN_COLOR = 8; // fans' cars and coats are purple; everyone else picks from 0-7
 
 export type Weather = 'clear' | 'rain' | 'snow' | 'fog';
 
@@ -83,6 +84,7 @@ export interface LostCause {
   kind: 'junction' | 'cross' | 'closure' | 'jam' | 'stop' | 'exit' | 'long' | 'noway';
   at: Pt;
   late: number;
+  fans: number; // how many of the late were fans
   minutes: number;
   ref?: number;
   mode?: 'walk' | 'car' | 'transit';
@@ -182,7 +184,7 @@ export class Sim {
     return {
       id, office, home, drives, depart, due, state: 'office', legs: [], leg: 0,
       x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
-      waitSince: 0, veh: null, arrived: -1, mode: null, color: Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
+      waitSince: 0, veh: null, arrived: -1, mode: null, color: due === SHOW_TIME ? FAN_COLOR : Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
     };
   }
 
@@ -810,19 +812,19 @@ export class Sim {
 
   /** Why people were late: each cause that cost late people real time, the one that made most of them late first. */
   lostReport(): LostCause[] {
-    const keys = new Map<number, { min: number; n: number; late: number }>();
+    const keys = new Map<number, { min: number; n: number; late: number; fans: number }>();
     const noway: Person[] = [], long = new Map<'walk' | 'car' | 'transit', Person[]>();
     for (const p of this.people) {
       if (p.state === 'home' && p.arrived <= p.due) continue;
       if (p.state === 'stuck') { noway.push(p); continue; }
       let top = 0, topMin = 0;
       for (const [k, m] of p.lost) {
-        const e = keys.get(k) ?? { min: 0, n: 0, late: 0 };
+        const e = keys.get(k) ?? { min: 0, n: 0, late: 0, fans: 0 };
         e.min += m; e.n++;
         keys.set(k, e);
         if (m > topMin) { topMin = m; top = k; }
       }
-      if (topMin >= 3) keys.get(top)!.late++;
+      if (topMin >= 3) { const e = keys.get(top)!; e.late++; if (p.due === SHOW_TIME) e.fans++; }
       else {
         const m = p.mode ?? 'walk';
         if (!long.has(m)) long.set(m, []);
@@ -830,10 +832,11 @@ export class Sim {
       }
     }
     const homes = (ps: Person[]) => ({ x: ps.reduce((a, p) => a + p.home.door.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.home.door.y, 0) / ps.length });
+    const fans = (ps: Person[]) => ps.filter((p) => p.due === SHOW_TIME).length;
     const out: LostCause[] = [];
-    if (noway.length) out.push({ kind: 'noway', at: homes(noway), late: noway.length, minutes: 0 });
-    for (const [k, e] of keys) if (e.late) out.push({ kind: C_KIND[Math.floor(k / CK)], at: this.causeAt(k), late: e.late, minutes: e.min / e.n, ref: k % CK });
-    for (const [mode, ps] of long) out.push({ kind: 'long', at: homes(ps), late: ps.length, minutes: 0, mode });
+    if (noway.length) out.push({ kind: 'noway', at: homes(noway), late: noway.length, fans: fans(noway), minutes: 0 });
+    for (const [k, e] of keys) if (e.late) out.push({ kind: C_KIND[Math.floor(k / CK)], at: this.causeAt(k), late: e.late, fans: e.fans, minutes: e.min / e.n, ref: k % CK });
+    for (const [mode, ps] of long) out.push({ kind: 'long', at: homes(ps), late: ps.length, fans: fans(ps), minutes: 0, mode });
     return out.sort((a, b) => b.late - a.late || b.minutes - a.minutes);
   }
 

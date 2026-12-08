@@ -36,10 +36,10 @@ export function thumbnail(def: LevelDef): string {
   for (const b of def.buildings) {
     const [kind, x, y, bw, bd] = b;
     const [sx, sy] = iso(x + bw / 2, y + bd / 2);
-    const hgt = kind === 'tower' ? 14 : kind === 'office' ? 9 : kind === 'apartment' ? 6 : 3;
+    const hgt = kind === 'tower' ? 14 : kind === 'office' ? 9 : kind === 'apartment' || kind === 'arena' ? 6 : 3;
     g.fillStyle = kind === 'office' || kind === 'tower' ? '#dfe6ee' : '#f2e2c4';
     g.fillRect(Math.round(sx - bw * 2), Math.round(sy - hgt), Math.max(3, bw * 4), hgt + 1);
-    g.fillStyle = kind === 'office' || kind === 'tower' ? '#8fa6bd' : '#c4584a';
+    g.fillStyle = kind === 'arena' ? '#2fb28a' : kind === 'office' || kind === 'tower' ? '#8fa6bd' : '#c4584a';
     g.fillRect(Math.round(sx - bw * 2), Math.round(sy - hgt - 1), Math.max(3, bw * 4), 2);
   }
   const url = c.toDataURL();

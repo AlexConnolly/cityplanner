@@ -84,6 +84,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .clock .time { font-family: 'Nunito'; font-size: 30px; font-weight: 900; line-height: 1; letter-spacing: -0.01em; }
 .clock .ampm { font-size: 14px; margin-left: 2px; }
 .clock .home { font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.clock .counts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.clock .fan { font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 6px; color: #8a4fd1; }
+.bar > .fill.fan { background: linear-gradient(90deg, #a77be6, #8a4fd1); }
+.bar .mark.show { background: #8a4fd1; opacity: 1; }
 .bar { height: 10px; background: var(--paper-2); border-radius: 6px; position: relative; overflow: visible; box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.08); }
 .bar > .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: linear-gradient(90deg, #f6b93b, #f28c38); transition: width 200ms; }
 .bar > .fill.home { background: linear-gradient(90deg, #3ccf9a, #26a37a); }

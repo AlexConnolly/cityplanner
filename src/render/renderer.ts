@@ -123,7 +123,7 @@ export class Renderer {
     const list: Drawable[] = [];
     for (const b of w.buildings) {
       if (b.kind === 'deco' && b.w === 0) continue;
-      const spr = buildingSprite({ kind: b.kind === 'deco' || b.kind === 'arena' ? 'shop' : b.kind, w: b.w, d: b.d, seed: b.seed });
+      const spr = buildingSprite({ kind: b.kind === 'deco' ? 'shop' : b.kind, w: b.w, d: b.d, seed: b.seed });
       this.pushStrips(list, spr, b.x, b.y, b.x + b.w, b.y + b.d);
     }
     w.trees.forEach((t, i) => {
@@ -491,7 +491,7 @@ export class Renderer {
   }
 }
 
-export const PERSON_COLORS = ['#3a5ba8', '#c84a4a', '#3f8f5a', '#d8a030', '#7a4fa0', '#2f2f3a', '#e07a3a', '#3aa0a8'];
+export const PERSON_COLORS = ['#3a5ba8', '#c84a4a', '#3f8f5a', '#d8a030', '#8c6a4a', '#2f2f3a', '#e07a3a', '#3aa0a8', '#8a4fd1'];
 
 let _pool: Img | null = null;
 function lampPool(): Img {

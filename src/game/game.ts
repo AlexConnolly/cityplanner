@@ -97,7 +97,7 @@ export class Game {
   /** How many people drive and how many walk or ride, over the whole level. */
   commuteSplit() {
     let drive = 0, walk = 0;
-    for (const c of this.commuteList()) c.drives ? drive++ : walk++;
+    for (const c of this.commuteList()) if (!c.fan) c.drives ? drive++ : walk++;
     return { drive, walk };
   }
 
@@ -1100,8 +1100,9 @@ export class Game {
       const [x, y0] = toPx(b.door.x, b.door.y);
       let y = y0 - (lost.get(b) && queued.get(b) ? 64 : 43) * dpr;
       const rows: [string, string][] = [];
-      if (queued.get(b)) rows.push([`${queued.get(b)} waiting to drive out`, '#b63b33']);
-      if (lost.get(b)) rows.push([`${lost.get(b)} have no way home`, '#24324a']);
+      const fans = b.residents > 0; // only fans set out from homes
+      if (queued.get(b)) rows.push([`${queued.get(b)} ${fans ? 'fans ' : ''}waiting to drive out`, fans ? '#8a4fd1' : '#b63b33']);
+      if (lost.get(b)) rows.push([`${lost.get(b)} ${fans ? 'fans have no way to the show' : 'have no way home'}`, '#24324a']);
       for (const [t, col] of rows) {
         const w = sc.measureText(t).width + 12 * dpr, h = 18 * dpr;
         sc.fillStyle = col;

@@ -3,6 +3,8 @@ import { Plan } from '../src/sim/plan';
 import { Sim, commuters, SHOW_TIME } from '../src/sim/sim';
 import { World } from '../src/sim/world';
 import { makeWorld, office, house, draw } from './helpers';
+import { LEVELS } from '../src/game/levels';
+import { makeWorld as levelWorld, applySteps, simConfig, evaluate } from '../src/game/level';
 
 const grass = (w: number, h: number) => Array.from({ length: h }, () => '.'.repeat(w));
 const cfg = { carShare: 1, weather: 'clear' as const, seed: 3, departSpread: 10 };
@@ -54,5 +56,23 @@ describe('fans', () => {
     const s = new Sim(w, p, { ...cfg });
     s.runToEnd();
     expect(s.people.every((q) => q.mode === 'car' && q.state === 'home')).toBe(true);
+  });
+
+  it('results count workers and fans apart, and say which late people were fans', () => {
+    const def = LEVELS.find((d) => d.fans)!;
+    const run = (steps: typeof def.solution) => {
+      const w = levelWorld(def), p = new Plan();
+      applySteps(w, p, def, steps);
+      const s = new Sim(w, p, simConfig(def));
+      s.runToEnd();
+      return evaluate(def, w, p, s);
+    };
+    const ok = run(def.solution);
+    expect(ok.fans).toEqual({ onTime: def.fans, total: def.fans });
+    expect(ok.total).toBe(ok.onTime);
+    expect(ok.total + def.fans!).toBe(ok.byMode.car + ok.byMode.walk + ok.byMode.transit);
+    const bad = run(def.traps![0]);
+    expect(bad.success).toBe(false);
+    expect(bad.causes.every((c) => c.fans >= 0 && c.fans <= c.late)).toBe(true);
   });
 });
