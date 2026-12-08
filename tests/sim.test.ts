@@ -113,6 +113,41 @@ describe('sim', () => {
     expect(worst).toBeLessThan(0.25);
     expect(turned).toBeGreaterThan(0.5);
   });
+  it('a line spreads its vehicles over the cycle instead of running them in a bunch', () => {
+    const w = makeWorld(grass(40, 14));
+    office(w, 2, 4, 10);
+    house(w, 30, 4, 10);
+    const plan = new Plan();
+    draw(w, plan, 'road', [[1, 10], [38, 10]]);
+    const a = stop(w, plan, 'bus', 4, 10), b = stop(w, plan, 'bus', 30, 10);
+    line(plan, 'bus', [a.id, b.id], 6);
+    const s = new Sim(w, plan, cfg(0));
+    const run = s.runs[0], left: number[] = [];
+    const was = new Map(run.vehicles.map((v) => [v, v.atStop]));
+    for (let i = 0; i < 20000 && s.t < run.cycle * 2; i++) {
+      (s as any).done = false;
+      s.tick();
+      for (const v of run.vehicles) {
+        if (was.get(v) && !v.atStop && run.visits[(v.hop) % run.visits.length].stop.id === a.id) left.push(s.t);
+        was.set(v, v.atStop);
+      }
+    }
+    const gaps = left.slice(1).map((t, i) => t - left[i]);
+    expect(gaps.length).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...gaps)).toBeLessThan(run.headway * 1.8);
+  });
+  it('a crowd walking to a stop does not block the bus that serves it', () => {
+    const w = makeWorld(grass(36, 16));
+    office(w, 2, 4, 360);
+    for (let i = 0; i < 6; i++) house(w, 26 + (i % 3) * 2, 4 + Math.floor(i / 3) * 3, 60);
+    const plan = new Plan();
+    draw(w, plan, 'road', [[1, 10], [34, 10]]);
+    const a = stop(w, plan, 'bus', 4, 10), b = stop(w, plan, 'bus', 28, 10);
+    line(plan, 'bus', [a.id, b.id], 8);
+    const s = new Sim(w, plan, { carShare: 0, weather: 'clear' as const, seed: 3, departSpread: 20 });
+    while (s.t < 40) s.tick();
+    expect(s.people.filter((p) => p.state === 'home').length).toBeGreaterThan(100);
+  });
   it('ferries cross water that blocks walking', () => {
     const rows = grass(40, 14).map((r) => r.slice(0, 15) + '~~~~~~~~~~' + r.slice(25));
     const w = makeWorld(rows);

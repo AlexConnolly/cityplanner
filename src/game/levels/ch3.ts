@@ -91,7 +91,7 @@ export const CH3: LevelDef[] = [
     blurb: 'Three villages strung along the valley, each with a few hundred yards to the line. One railway, many stations.',
     map: L24,
     buildings: [['office', 3, 6, 2, 2, 210], ...avenue('house', 20, 5, 3, 2.4, 8), ...avenue('house', 31, 5, 3, 2.4, 8), ...avenue('house', 46, 5, 3, 2.4, 8), ...street('terrace', 18, 13, 3, 2.6, 10, 2, 1, 'bottom'), ...street('terrace', 42, 13, 3, 2.6, 10, 2, 1, 'bottom')],
-    budget: 280000, star2: 230000, star3: 200000,
+    budget: 280000, star2: 230000, star3: 208000,
     tools: ['rail', 'station', 'line', 'path', 'erase'],
     carShare: 0,
     hints: ['A train line can stop at every village on the way.', 'Stations need a straight, level stretch of track.'],

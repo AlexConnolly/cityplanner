@@ -195,15 +195,20 @@ export class Sim {
     const spec = VEH[vt];
     const n = run.line.vehicles;
     const free = run.mode === 'ferry' || run.mode === 'air';
-    const atHop = new Map<number, number>();
+    // vehicle k runs k headways behind vehicle 0: it waits at whichever stop lets it reach that slot soonest
+    const starts: number[] = [];
+    let acc = 0;
+    for (const h of run.hops) { starts.push(acc); acc += h.time + DWELL[run.mode]; }
+    const mod = (x: number) => ((x % run.cycle) + run.cycle) % run.cycle;
     for (let k = 0; k < n; k++) {
-      // spread vehicles over the cycle by starting them at different hops; lane vehicles sharing a hop leave the depot one by one
-      const hop = Math.floor((k / n) * run.hops.length) % run.hops.length;
-      const j = atHop.get(hop) ?? 0;
-      atHop.set(hop, j + 1);
+      let hop = 0, wait = Infinity;
+      starts.forEach((t, h) => {
+        const w = mod(t - k * run.headway);
+        if (w < wait) { wait = w; hop = h; }
+      });
       const v: TVeh = {
         id: this.vid++, type: vt, link: null, lane: 0, p: 0, v: 0, vmax: spec.vmax, len: spec.len, route: [], ri: 0, endP: 0, waitJ: 0,
-        dwell: 0.2 + k * 0.05 + j * 0.4, color: run.line.color, x: run.visits[hop].stop.x, y: run.visits[hop].stop.y, h: run.visits[hop].stop.h, ang: run.visits[hop].stop.ang,
+        dwell: 0.2 + wait, color: run.line.color, x: run.visits[hop].stop.x, y: run.visits[hop].stop.y, h: run.visits[hop].stop.h, ang: run.visits[hop].stop.ang,
         alive: free, run, hop, atStop: true, pax: [], cap: spec.cap, fs: 0,
       };
       run.vehicles.push(v);
@@ -439,6 +444,7 @@ export class Sim {
 
   private findCrossings(path: Pt[]) {
     const out: Person['cross'] = [];
+    const end = path[path.length - 1];
     for (const e of this.plan.net.edges.values()) {
       if (e.kind !== 'road') continue;
       for (let i = 0; i < path.length - 1; i++) {
@@ -446,6 +452,9 @@ export class Sim {
           if (e.pts[j].h > 0.05 || e.pts[j + 1].h > 0.05) continue;
           const x = segX(path[i], path[i + 1], e.pts[j], e.pts[j + 1]);
           if (!x) continue;
+          // stepping onto or off a stop or kerb at either end of the walk is not crossing the road
+          const cx = path[i].x + (path[i + 1].x - path[i].x) * x[0], cy = path[i].y + (path[i + 1].y - path[i].y) * x[0];
+          if (Math.hypot(cx - path[0].x, cy - path[0].y) < 0.7 || Math.hypot(cx - end.x, cy - end.y) < 0.7) continue;
           const s = e.cum[j] + x[1] * (e.cum[j + 1] - e.cum[j]);
           const links = this.roads.byEdge.get(e.id) ?? [];
           out.push({ i, at: x[0], link: links, s, e });
