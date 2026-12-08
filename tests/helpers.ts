@@ -15,7 +15,7 @@ export function office(w: World, x: number, y: number, workers: number) {
 export function house(w: World, x: number, y: number, residents: number) {
   return w.addBuilding({ kind: 'house', x, y, w: 1, d: 1, seed: x * 17 + y, workers: 0, residents, door: { x: x + 0.5, y: y + 1.2 } });
 }
-export const RULES: BuildRules = { tunnels: true, zones: [] };
+export const RULES: BuildRules = { zones: [] };
 export function draw(w: World, plan: Plan, kind: LineKind, pts: [number, number][], raised = false) {
   const bp = planLine(w, plan, RULES, kind, raised, pts.map(([x, y]) => ({ x, y })));
   if (!bp.valid) throw new Error('invalid line: ' + bp.reasons.join(', '));

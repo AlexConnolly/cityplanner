@@ -25,6 +25,10 @@ describe('level catalogue', () => {
   it('has unique sequential ids', () => {
     LEVELS.forEach((l, i) => expect(l.id).toBe(i + 1));
   });
+
+  it('never lets lines tunnel through mountains', () => {
+    expect(LEVELS.filter((l) => (l.features as string[] | undefined)?.includes('tunnel')).map((l) => l.id)).toEqual([]);
+  });
 });
 
 describe.each(LEVELS.filter((l) => !only || only.includes(l.id)).map((l) => [l.id, l.name, l] as const))('level %i %s', (_id, _n, def) => {

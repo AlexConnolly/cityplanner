@@ -9,7 +9,7 @@ import { planFromJSON } from '../src/game/level';
 function setup(rows?: string[]) {
   const m = parseMap(rows ?? Array.from({ length: 20 }, () => '.'.repeat(30)));
   const w = new World(m.W, m.H, m.tiles, 1);
-  return { w, plan: new Plan(), rules: { tunnels: false, zones: [] } as BuildRules };
+  return { w, plan: new Plan(), rules: { zones: [] } as BuildRules };
 }
 function draw(s: ReturnType<typeof setup>, kind: LineKind, pts: [number, number][], raised = false) {
   const bp = planLine(s.w, s.plan, s.rules, kind, raised, pts.map(([x, y]) => ({ x, y })));
@@ -90,14 +90,14 @@ describe('build', () => {
     expect(Math.max(...bp.pts.map((p) => p.h))).toBeGreaterThan(0.2);
     expect(bp.cost).toBeGreaterThan(19 * 800);
   });
-  it('rejects ground roads through mountains without tunnels', () => {
+  it('mountains block ground and raised lines of every kind', () => {
     const rows = Array.from({ length: 20 }, () => '..........^^^^^...............');
     const s = setup(rows);
-    expect(draw(s, 'road', [[3, 5], [22, 5]]).valid).toBe(false);
-    s.rules.tunnels = true;
-    const bp = draw(s, 'road', [[3, 5], [22, 5]]);
-    expect(bp.valid).toBe(true);
-    expect(bp.tunnel.some(Boolean)).toBe(true);
+    for (const k of ['road', 'highway', 'rail', 'path'] as LineKind[]) {
+      expect(draw(s, k, [[3, 5], [22, 5]]).valid, k).toBe(false);
+      if (k !== 'path') expect(draw(s, k, [[3, 5], [22, 5]], true).valid, `raised ${k}`).toBe(false);
+    }
+    expect(draw(s, 'road', [[3, 5], [22, 5]]).reasons).toContain('Mountains block the way');
   });
   it('snaps a new road onto an existing road making a T junction', () => {
     const s = setup();

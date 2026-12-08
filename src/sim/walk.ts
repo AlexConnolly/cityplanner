@@ -44,13 +44,13 @@ export class WalkGrid {
     const edges = [...plan.net.edges.values()];
     // barriers first, then walkable structures on top
     for (const e of edges) {
-      if (e.kind === 'highway' || e.kind === 'rail') this.stamp(e, (i, h) => h < 0.3 && !(e.tunnel && e.tunnel[i]), HW[e.kind] * 0.9, () => BLOCK, false);
+      if (e.kind === 'highway' || e.kind === 'rail') this.stamp(e, (_i, h) => h < 0.3, HW[e.kind] * 0.9, () => BLOCK, false);
     }
     for (const e of edges) {
-      if (e.kind === 'road') this.stamp(e, (i, h) => h < 0.3 && !(e.tunnel && e.tunnel[i]), HW.road * 0.9, () => 1.1, true);
+      if (e.kind === 'road') this.stamp(e, (_i, h) => h < 0.3, HW.road * 0.9, () => 1.1, true);
     }
     for (const e of edges) {
-      if (e.kind === 'path') this.stamp(e, (i) => !(e.tunnel && e.tunnel[i]), Math.max(HW.path, 0.3), () => 1.6, true);
+      if (e.kind === 'path') this.stamp(e, () => true, Math.max(HW.path, 0.3), () => 1.6, true);
     }
     // stations have platforms on both sides and a footbridge, so people can reach them from either side of the track
     for (const s of plan.stops.values()) {

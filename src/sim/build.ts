@@ -8,11 +8,9 @@ import { clamp, smooth } from '../util';
 export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, rail: 2500, path: 200 };
 export const RAISED_MULT = 2.5;
 export const BRIDGE_MULT = 3;
-export const TUNNEL_MULT = 4;
 export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000 };
 
 export interface BuildRules {
-  tunnels: boolean;
   zones: Zone[];
 }
 
@@ -33,7 +31,6 @@ export interface BuildPlan {
   kind: LineKind;
   raised: boolean;
   pts: Pt3[];
-  tunnel: boolean[];
   bad: boolean[];
   reasons: string[];
   start: Snap | null;
@@ -103,7 +100,6 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
   const L = cum[cum.length - 1];
   const n = p2.length;
   const bad = new Array<boolean>(n).fill(false);
-  const tunnel = new Array<boolean>(n).fill(false);
   // --- height profile
   // free ends of raised lines ramp down to the ground so a single stroke makes a usable flyover
   const hs = start ? start.h : 0, he = end ? end.h : 0;
@@ -135,18 +131,11 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
     const p = pts[i];
     if (p.x < 0.3 || p.y < 0.3 || p.x > world.W - 0.3 || p.y > world.H - 0.3) { bad[i] = true; reasons.add('Outside the map'); continue; }
     const t = world.tile(p.x, p.y);
-    if (t === T.Mountain) {
-      if (p.h < 0.1 && rules.tunnels) tunnel[i] = true;
-      else { bad[i] = true; reasons.add(rules.tunnels ? 'Tunnels must be built at ground level' : 'Mountains block the way (tunnels not unlocked)'); }
-    }
+    if (t === T.Mountain) { bad[i] = true; reasons.add('Mountains block the way'); }
     if (hitsBuilding(world, p.x, p.y, HW[kind] * 0.8)) { bad[i] = true; reasons.add('Blocked by a building'); }
     if (zoneAt(rules.zones, p.x, p.y, 'noBuild')) { bad[i] = true; reasons.add('Construction is not allowed here'); }
     if (p.h > 0.35 && zoneAt(rules.zones, p.x, p.y, 'noRaised')) { bad[i] = true; reasons.add('No raised structures in this area'); }
-    if (p.h < 0.35 && !tunnel[i] && zoneAt(rules.zones, p.x, p.y, 'nature')) { bad[i] = true; reasons.add('Protected nature: cross it raised'); }
-  }
-  if (rules.tunnels) {
-    // a tunnel must end at ground level on both sides
-    for (let i = 0; i < n; i++) if (tunnel[i] && (i === 0 || i === n - 1)) { bad[i] = true; reasons.add('A tunnel needs an exit'); }
+    if (p.h < 0.35 && zoneAt(rules.zones, p.x, p.y, 'nature')) { bad[i] = true; reasons.add('Protected nature: cross it raised'); }
   }
   // --- crossings with existing lines
   const edges = [...plan.net.edges.values()];
@@ -184,12 +173,9 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
       if (end && sNew > L - 0.35 && touchesSnap(end, r.e, sOld)) continue;
       if (crossings.some((k) => k.edge === r.e.id && Math.abs(k.sNew - sNew) < 0.05)) continue;
       const hn = a.h + (b.h - a.h) * t, ho = c.h + (d.h - c.h) * u;
-      const tn = tunnel[i] || tunnel[i + 1], to = !!(r.e.tunnel && (r.e.tunnel[r.i] || r.e.tunnel[r.i + 1]));
       let type: Crossing['type'];
       const dh = Math.abs(hn - ho);
-      if (tn && to) type = 'conflict';
-      else if (tn !== to) type = 'flyover';
-      else if (dh < 0.15) type = COMPAT[kind].includes(r.e.kind) ? 'junction' : CROSSABLE(kind, r.e.kind) ? 'cross' : 'conflict';
+      if (dh < 0.15) type = COMPAT[kind].includes(r.e.kind) ? 'junction' : CROSSABLE(kind, r.e.kind) ? 'cross' : 'conflict';
       else if (dh >= 0.55) type = 'flyover';
       else type = 'conflict';
       if (type === 'junction' && (hn > 0.05 && Math.abs(hn - RAISED_H) > 0.05)) type = 'conflict'; // no junctions on ramps
@@ -232,14 +218,14 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
   for (let i = 0; i < n; i += 2) for (let j = i + 8; j < n; j += 2) {
     if (Math.abs(pts[i].h - pts[j].h) < 0.55 && dist(pts[i], pts[j]) < HW[kind] * 1.5) { bad[i] = bad[j] = true; reasons.add('A line cannot cross itself'); }
   }
-  const cost = lineCost(kind, pts, tunnel, world);
+  const cost = lineCost(kind, pts, world);
   const natureTrees = countNatureTrees(world, pts, kind);
   const valid = !bad.some(Boolean);
-  return { kind, raised, pts, tunnel, bad, reasons: [...reasons], start, end, crossings, cost, natureTrees, valid, len: L };
+  return { kind, raised, pts, bad, reasons: [...reasons], start, end, crossings, cost, natureTrees, valid, len: L };
 }
 
 function emptyPlan(kind: LineKind, raised: boolean): BuildPlan {
-  return { kind, raised, pts: [], tunnel: [], bad: [], reasons: [], start: null, end: null, crossings: [], cost: 0, natureTrees: 0, valid: false, len: 0 };
+  return { kind, raised, pts: [], bad: [], reasons: [], start: null, end: null, crossings: [], cost: 0, natureTrees: 0, valid: false, len: 0 };
 }
 
 function dedupe(p: Pt[]) {
@@ -268,15 +254,14 @@ export function hitsBuilding(world: World, x: number, y: number, r: number) {
   return null;
 }
 
-export function lineCost(kind: LineKind, pts: Pt3[], tunnel: boolean[] | undefined, world: World) {
+export function lineCost(kind: LineKind, pts: Pt3[], world: World) {
   let c = 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     const h = (a.h + b.h) / 2;
     let m = 1;
-    if (tunnel && (tunnel[i] || tunnel[i + 1])) m = TUNNEL_MULT;
-    else if (h > 0.4) m = RAISED_MULT;
+    if (h > 0.4) m = RAISED_MULT;
     else if (h > 0.05 && world.tile((a.x + b.x) / 2, (a.y + b.y) / 2) === T.Water) m = BRIDGE_MULT;
     c += len * BASE_COST[kind] * m;
   }
@@ -284,7 +269,7 @@ export function lineCost(kind: LineKind, pts: Pt3[], tunnel: boolean[] | undefin
 }
 
 export function edgeCost(world: World, e: NetEdge) {
-  return lineCost(e.kind, e.pts, e.tunnel, world);
+  return lineCost(e.kind, e.pts, world);
 }
 
 function countNatureTrees(world: World, pts: Pt3[], kind: LineKind) {
@@ -302,7 +287,7 @@ function countNatureTrees(world: World, pts: Pt3[], kind: LineKind) {
 /** Apply a valid plan to the network. Returns the new edge ids. */
 export function commitLine(plan: Plan, bp: BuildPlan): number[] {
   const net = plan.net;
-  const { pts, tunnel } = bp;
+  const { pts } = bp;
   const cum = cumulative(pts);
   // resolve endpoints
   const endpointNode = (sn: Snap | null, p: Pt3) => {
@@ -345,8 +330,7 @@ export function commitLine(plan: Plan, bp: BuildPlan): number[] {
     seg[0] = { x: fa.x, y: fa.y, h: fa.h };
     seg[seg.length - 1] = { x: fb.x, y: fb.y, h: fb.h };
     if (seg.length < 2 || pc.from === pc.to) continue;
-    const tun = tunnel.slice(pc.i0, pc.i1 + 1);
-    ids.push(net.addEdge(bp.kind, seg, pc.from, pc.to, tun.some(Boolean) ? tun : undefined).id);
+    ids.push(net.addEdge(bp.kind, seg, pc.from, pc.to).id);
   }
   return ids;
 }
@@ -388,10 +372,9 @@ export function eraseAt(world: World, plan: Plan, x: number, y: number, r: numbe
     for (const [from, to, node, fromStart] of [[0, s0, na, true], [s1, e.len, nb, false]] as const) {
       if (to - from < 0.5) continue;
       const piece = slice(e, from, to);
-      const tun = e.tunnel ? sliceFlags(e, from, to) : undefined;
       net.ensureNode(node);
       const free = net.addNode(fromStart ? piece[piece.length - 1].x : piece[0].x, fromStart ? piece[piece.length - 1].y : piece[0].y, fromStart ? piece[piece.length - 1].h : piece[0].h);
-      const ne = fromStart ? net.addEdge(e.kind, piece, node.id, free.id, tun) : net.addEdge(e.kind, piece, free.id, node.id, tun);
+      const ne = fromStart ? net.addEdge(e.kind, piece, node.id, free.id) : net.addEdge(e.kind, piece, free.id, node.id);
       refund -= edgeCost(world, ne);
     }
   }
@@ -414,13 +397,6 @@ function slice(e: NetEdge, s0: number, s1: number): Pt3[] {
   return out;
 }
 
-function sliceFlags(e: NetEdge, s0: number, s1: number) {
-  const f = [e.tunnel![e.cum.findIndex((c) => c >= s0)] ?? false];
-  for (let i = 0; i < e.pts.length; i++) if (e.cum[i] > s0 + 0.02 && e.cum[i] < s1 - 0.02) f.push(e.tunnel![i]);
-  f.push(e.tunnel![Math.min(e.pts.length - 1, e.cum.findIndex((c) => c >= s1 - 1e-6))] ?? false);
-  return f.some(Boolean) ? f : undefined;
-}
-
 /** Remove tiny stubs, merge straight-through degree-2 nodes, re-attach stops. */
 export function tidy(world: World, plan: Plan) {
   const net = plan.net;
@@ -437,14 +413,11 @@ export function tidy(world: World, plan: Plan) {
       if (e1.kind !== e2.kind || e1.id === e2.id || !!e1.locked !== !!e2.locked) continue;
       if (stopNear(plan, n.x, n.y)) continue;
       const p1 = e1.b === n.id ? e1.pts : e1.pts.slice().reverse();
-      const t1 = e1.tunnel ? (e1.b === n.id ? e1.tunnel : e1.tunnel.slice().reverse()) : p1.map(() => false);
       const p2 = e2.a === n.id ? e2.pts : e2.pts.slice().reverse();
-      const t2 = e2.tunnel ? (e2.a === n.id ? e2.tunnel : e2.tunnel.slice().reverse()) : p2.map(() => false);
       const from = e1.b === n.id ? e1.a : e1.b;
       const to = e2.a === n.id ? e2.b : e2.a;
       if (from === to) continue;
       const pts = [...p1, ...p2.slice(1)];
-      const tun = [...t1, ...t2.slice(1)];
       const kind = e1.kind;
       const locked = e1.locked;
       net.removeEdge(e1.id);
@@ -453,7 +426,7 @@ export function tidy(world: World, plan: Plan) {
         // removing edges dropped an orphaned endpoint: restore it
         for (const [id, p] of [[from, pts[0]], [to, pts[pts.length - 1]]] as const) if (!net.nodes.has(id)) { net.nodes.set(id, { id, x: p.x, y: p.y, h: p.h }); net.adj.set(id, new Set()); }
       }
-      net.addEdge(kind, pts, from, to, tun.some(Boolean) ? tun : undefined).locked = locked;
+      net.addEdge(kind, pts, from, to).locked = locked;
       merged = true;
       break;
     }
@@ -490,7 +463,6 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
         const a = e.pts[i], b = e.pts[i + 1];
         if (kind === 'bus' && (a.h > 0.05 || b.h > 0.05)) continue;
         if (kind === 'station' && Math.abs(a.h - b.h) > 0.02) continue;
-        if (e.tunnel && (e.tunnel[i] || e.tunnel[i + 1])) continue;
         const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
         const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / L2, 0, 1);
         const qx = a.x + dx * t, qy = a.y + dy * t;

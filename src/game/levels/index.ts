@@ -9,7 +9,7 @@ export interface Chapter { id: number; name: string; desc: string; }
 export const CHAPTERS: Chapter[] = [
   { id: 1, name: 'Small Town', desc: 'Roads, walking and your first traffic jams.' },
   { id: 2, name: 'Growing City', desc: 'Buses, highways and the joy of lanes.' },
-  { id: 3, name: 'On the Rails', desc: 'Trains, stations, tunnels and mountains.' },
+  { id: 3, name: 'On the Rails', desc: 'Trains, stations, and mountain gaps.' },
   { id: 4, name: 'Coast & Islands', desc: 'Ferries, bridges and protected nature.' },
   { id: 5, name: 'Metropolis', desc: 'Planes, intercity trains and everything at once.' },
 ];

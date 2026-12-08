@@ -506,7 +506,7 @@ export class App {
       if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roads in the orange area close ${(z.to ?? 999) < 90 ? `from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to!)} PM` : `at ${fmtTime(z.from ?? 0)} PM and stay closed`}</li>`);
       if (z.rule === 'noCars') rules.push(`<li>${ic('car', '#3b82f6')} No cars in the blue zone (buses allowed)</li>`);
       if (z.rule === 'noRaised') rules.push(`<li>${ic('warn', '#7c4dff')} No raised structures in the purple zone</li>`);
-      if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised or in a tunnel</li>`);
+      if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised</li>`);
       if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
     }
     for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);
@@ -516,7 +516,7 @@ export class App {
     for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${v} tiles of ${k}</li>`);
     for (const n of def.newThings ?? []) rules.push(`<li class="new">${ic('star', '#f28c38')} ${n}<span class="tag">NEW</span></li>`);
     const tools = TOOL_ORDER.filter((t) => def.tools.includes(t) && t !== 'erase');
-    const feats = (def.features ?? []).map((f) => f === 'raised' ? 'Raised lines (Q)' : f === 'tunnel' ? 'Tunnels through mountains' : 'Intercity trains');
+    const feats = (def.features ?? []).map((f) => f === 'raised' ? 'Raised lines (Q)' : 'Intercity trains');
     const w = this.modal(`<div class="kicker">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
       <ul class="rules">${rules.join('')}</ul>
       <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>

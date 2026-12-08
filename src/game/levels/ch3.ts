@@ -2,21 +2,21 @@ import { LevelDef } from '../level';
 import { MapB, street, avenue } from './mapgen';
 
 const L21 = new MapB(50, 18, 21).line([[24, -1], [25, 9], [23.5, 19]], 2.6, '~').blob(14, 3, 4, 1.5, 'f').blob(34, 15, 4, 1.6, 'f').blob(16, 15, 3, 1.4, ',').rows();
-const L22 = (() => { const m = new MapB(44, 20, 22).line([[22, -1], [21, 10], [22.5, 21]], 7, '^', 0.8); m.blob(8, 16, 4, 1.8, 'f').blob(36, 3, 4, 1.6, 'f'); return m.rows(); })();
+const L22 = (() => { const m = new MapB(44, 20, 22).line([[22, -1], [21, 10], [22.5, 21]], 7, '^', 0.8).line([[14, 7], [21, 4.6], [28, 7]], 2.4, '.', 0.15); m.blob(8, 16, 4, 1.8, 'f').blob(36, 3, 4, 1.6, 'f'); return m.rows(); })();
 const L23 = new MapB(40, 18, 23).blob(10, 15, 4, 1.8, 'f').blob(30, 3, 4, 1.5, ',').blob(30, 15, 3, 1.5, 'f').rows();
 const L24 = new MapB(52, 18, 24).line([[12, -1], [12.5, 9], [11.5, 19]], 2, '~').line([[38, -1], [37.5, 9], [38.5, 19]], 2, '~').blob(24, 3, 4, 1.4, 'f').blob(24, 15, 4, 1.4, ',').rows();
 const L25 = (() => { const m = new MapB(48, 24, 25).line([[16, -1], [16.5, 12], [15.5, 25]], 2.4, '~'); m.blob(36, 12, 3, 2, 'f').blob(26, 22, 4, 1.4, 'f'); return m.rows(); })();
 
 const L26 = (() => {
-  const m = new MapB(46, 24, 26).line([[30, -1], [29, 8], [31, 14]], 3.4, '^', 0.6).line([[0, 15], [14, 16], [24, 14], [46, 16.5]], 2.4, '~');
+  const m = new MapB(46, 24, 26).line([[30, -1], [29, 8], [31, 14]], 3.4, '^', 0.6).line([[25, 7.5], [34, 7.5]], 2.2, '.', 0.1).line([[0, 15], [14, 16], [24, 14], [46, 16.5]], 2.4, '~');
   m.blob(10, 4, 4, 2, 'f').blob(40, 21, 4, 1.6, 'f');
   return m.rows();
 })();
-const L27 = (() => { const m = new MapB(46, 20, 27).line([[22.5, -2], [22.5, 14.5]], 9, '^', 0.8); m.blob(8, 17, 3, 1.4, 'f').blob(36, 17, 4, 1.4, 'f'); return m.rows(); })();
+const L27 = (() => { const m = new MapB(46, 20, 27).line([[22.5, -2], [22.5, 17.5]], 9, '^', 0.8).line([[15, 10], [22.5, 8.2], [30, 10]], 2.2, '.', 0.1); m.blob(8, 17, 3, 1.4, 'f').blob(36, 17, 4, 1.4, 'f'); return m.rows(); })();
 const L28 = new MapB(46, 20, 28).line([[22, -1], [23, 10], [21.5, 21]], 2.4, '~').blob(10, 17, 4, 1.6, 'f').blob(34, 2.5, 4, 1.4, 'f').blob(36, 17.5, 3, 1.3, ',').rows();
-const L29 = (() => { const m = new MapB(46, 22, 29).line([[16, -1], [17, 9], [15, 23]], 5, '^', 0.7).line([[31, -1], [30, 12], [32, 23]], 2.4, '~'); m.blob(8, 18, 4, 1.8, 'f').blob(40, 4, 3, 1.5, 'f'); return m.rows(); })();
+const L29 = (() => { const m = new MapB(46, 22, 29).line([[16, -1], [17, 9], [15, 23]], 5, '^', 0.7).line([[11, 10.1], [22, 10.1]], 5.2, '.', 0.1).line([[31, -1], [30, 12], [32, 23]], 2.4, '~'); m.blob(8, 18, 4, 1.8, 'f').blob(40, 4, 3, 1.5, 'f'); return m.rows(); })();
 const L30 = (() => {
-  const m = new MapB(50, 26, 30).line([[18, -1], [19, 9], [17, 16], [18, 27]], 5, '^', 0.7).line([[34, -1], [33, 13], [35, 27]], 2.6, '~');
+  const m = new MapB(50, 26, 30).line([[18, -1], [19, 9], [17, 16], [18, 27]], 5, '^', 0.7).line([[12, 8.4], [24, 8.4]], 2, '.', 0.1).line([[11, 13], [24, 13]], 3.8, '.', 0.1).line([[34, -1], [33, 13], [35, 27]], 2.6, '~');
   m.blob(43, 21.5, 4, 2, '~').blob(10, 23.5, 4, 1.6, 'f').blob(26, 2, 3, 1.2, 'f');
   return m.rows();
 })();
@@ -41,18 +41,18 @@ export const CH3: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 22, chapter: 3, name: 'Tunnel Vision',
-    blurb: 'The mountains used to keep this valley to itself. Now you can dig straight through them.',
+    id: 22, chapter: 3, name: 'Through the Gap',
+    blurb: 'Nothing gets through these mountains except one narrow gap up north. Every road has to squeeze through it.',
     map: L22,
     buildings: [['office', 3, 6, 2, 2, 150], ...street('house', 32, 9, 5, 2.2, 8), ...street('house', 32, 15, 5, 2.2, 7)],
-    budget: 120000, star2: 92000, star3: 80000,
+    budget: 110000, star2: 82000, star3: 70000,
     tools: ['road', 'bus', 'line', 'erase'],
-    features: ['raised', 'tunnel'],
+    features: ['raised'],
     carShare: 0.5,
-    hints: ['Draw a road into a mountain at ground level and it becomes a tunnel.', 'Tunnels cost four times as much per tile. Pick the thinnest part of the ridge.'],
-    newThings: ['Tunnels through mountains'],
+    hints: ['Mountains block every road, raised or not. Find the gap.', 'Draw the curve through the gap in one stroke: the road follows your hand.'],
+    newThings: ['Winding roads: curve through a mountain gap'],
     solution: [
-      { draw: 'road', pts: [[5.6, 9], [43.5, 9]] },
+      { draw: 'road', pts: [[5.6, 9], [12, 8.4], [16.5, 6], [21, 4.7], [25.5, 6], [30, 8.4], [32, 9], [43.5, 9]] },
       { draw: 'road', pts: [[31, 9], [31, 15]] },
       { draw: 'road', pts: [[31, 15], [43.5, 15]] },
       { stop: 'bus', at: [7, 9] },
@@ -140,14 +140,14 @@ export const CH3: LevelDef[] = [
   },
   {
     id: 26, chapter: 3, name: 'Cars Only',
-    blurb: 'This county runs on cars and nothing else. No buses, no trains. Three offices, a ridge and a river: make the roads work.',
+    blurb: 'This county runs on cars and nothing else. A ridge and a river wall off the flats, and one gap is the only way through.',
     map: L26,
     buildings: [['office', 3, 3, 2, 2, 140], ['office', 3, 10, 2, 2, 130], ['office', 9, 19, 2, 2, 120], ...street('apartment', 34, 4, 3, 3, 20, 2, 2), ...street('apartment', 34, 11, 3, 3, 20, 2, 2), ...street('house', 24, 21, 6, 2.2, 6)],
-    budget: 270000, star2: 225000, star3: 195000,
+    budget: 240000, star2: 200000, star3: 170000,
     tools: ['road', 'highway', 'erase'],
-    features: ['raised', 'tunnel'],
+    features: ['raised'],
     carShare: 1,
-    hints: ['Every office can use every road beside it.', 'Raised roads cross other roads without junctions.'],
+    hints: ['Every office can use every road beside it.', 'All traffic squeezes through the gap: give it a highway.'],
     newThings: ['Cars only: no public transport here'],
     solution: [
       { draw: 'road', pts: [[5.6, 1.5], [5.6, 13]] },
@@ -156,23 +156,22 @@ export const CH3: LevelDef[] = [
       { draw: 'road', pts: [[32.5, 4], [44.5, 4]] },
       { draw: 'road', pts: [[32.5, 11], [44.5, 11]] },
       { draw: 'road', pts: [[11.6, 21], [38, 21]] },
-      { draw: 'road', pts: [[22, 21], [22, 12]] },
-      { draw: 'road', pts: [[22, 12], [32.5, 12]] },
+      { draw: 'road', pts: [[22, 21], [22, 7.5]] },
     ],
   },
   {
     id: 27, chapter: 3, name: 'Short of Track',
-    blurb: 'The rail company only has 38 tiles of track left. Around the mountains is far too long. There is a quicker way through.',
+    blurb: 'The rail company only has 38 tiles of track left. Around the mountains is far too long. There is a narrow way through.',
     map: L27,
     buildings: [['office', 3, 7, 2, 2, 200], ...street('apartment', 34, 10, 4, 2.6, 25, 2, 2)],
-    budget: 250000, star2: 215000, star3: 195000,
+    budget: 190000, star2: 155000, star3: 135000,
     tools: ['rail', 'station', 'line', 'path', 'erase'],
-    features: ['raised', 'tunnel'],
+    features: ['raised'],
     limits: { tiles: { rail: 38 } },
     carShare: 0,
-    hints: ['Tunnels go through mountains at ground level.', 'The track limit counts tiles of rail, tunnels included.'],
+    hints: ['A gap cuts through the ridge. Bend the line through it in one stroke.', 'The track limit counts every tile of rail you lay.'],
     solution: [
-      { draw: 'rail', pts: [[3.5, 10], [40.5, 10]] },
+      { draw: 'rail', pts: [[3.5, 10], [14, 10], [18.5, 8.9], [22.5, 8.3], [26.5, 8.9], [31, 10], [40.5, 10]] },
       { stop: 'station', at: [5.5, 10] },
       { stop: 'station', at: [38, 10] },
       { line: 'train', stops: [[5.5, 10], [38, 10]], vehicles: 1 },
@@ -205,9 +204,9 @@ export const CH3: LevelDef[] = [
     map: L29,
     weather: 'fog',
     buildings: [['office', 3, 7, 2, 2, 110], ['office', 3, 11.2, 2, 2, 110], ...street('house', 22, 6.4, 3, 2.4, 9), ...street('house', 36, 13.8, 4, 2.4, 9), ...street('terrace', 22, 19, 2, 3, 12, 2, 1)],
-    budget: 440000, star2: 370000, star3: 320000,
+    budget: 400000, star2: 330000, star3: 280000,
     tools: ['road', 'rail', 'station', 'bus', 'line', 'erase'],
-    features: ['raised', 'tunnel'],
+    features: ['raised'],
     carShare: 0.5,
     hints: ['Fog slows cars a little. Trains and buses are not affected.'],
     newThings: ['Fog: drivers slow down'],
@@ -217,8 +216,8 @@ export const CH3: LevelDef[] = [
       { stop: 'station', at: [24, 10] },
       { stop: 'station', at: [41, 10] },
       { line: 'train', stops: [[5.5, 10], [24, 10], [41, 10]], vehicles: 1 },
-      { draw: 'road', pts: [[2.5, 6.4], [38.5, 6.4]] },
-      { draw: 'road', pts: [[2.5, 13.8], [45, 13.8]] },
+      { draw: 'road', pts: [[2.5, 6.4], [10.5, 6.4], [13.5, 8.3], [19.5, 8.3], [22, 6.4], [38.5, 6.4]] },
+      { draw: 'road', pts: [[2.5, 13.8], [10.5, 13.8], [13.5, 11.9], [19.5, 11.9], [22, 13.8], [45, 13.8]] },
       { draw: 'road', pts: [[38, 6.4], [38, 13.8]], raised: true },
       { draw: 'road', pts: [[21, 13.8], [21, 19]] },
       { draw: 'road', pts: [[21, 19], [29, 19]] },
@@ -226,15 +225,15 @@ export const CH3: LevelDef[] = [
   },
   {
     id: 30, chapter: 3, name: 'Mountain City',
-    blurb: 'A city wedged between a ridge, a river and a lake. Trains, tunnels, buses and roads: the full toolbox, and a big crowd.',
+    blurb: 'A city wedged between a ridge, a river and a lake. Two gaps in the ridge, trains, buses and roads: the full toolbox, and a big crowd.',
     map: L30,
     buildings: [
       ['office', 3, 9, 2, 2, 150], ['office', 7, 13, 2, 2, 150], ['office', 3, 19, 2, 2, 100],
       ...street('apartment', 24, 7, 3, 3, 22, 2, 2), ...street('apartment', 39, 7, 3, 3, 22, 2, 2), ...street('house', 24, 17, 4, 2.4, 9), ...street('house', 38, 15.5, 3, 2.4, 8),
     ],
-    budget: 470000, star2: 400000, star3: 350000,
+    budget: 420000, star2: 350000, star3: 300000,
     tools: ['road', 'highway', 'rail', 'station', 'bus', 'line', 'erase'],
-    features: ['raised', 'tunnel'],
+    features: ['raised'],
     carShare: 0.5,
     hints: ['Big crowds need trains. Buses fill the gaps.'],
     solution: [
@@ -245,7 +244,7 @@ export const CH3: LevelDef[] = [
       { line: 'train', stops: [[6, 12], [27, 12], [42, 12]], vehicles: 2 },
       { draw: 'road', pts: [[2.5, 8.4], [20, 8.4], [22, 7], [47, 7]] },
       { draw: 'road', pts: [[5.6, 22], [5.6, 15.6]] },
-      { draw: 'road', pts: [[5.6, 15.6], [22, 17], [33, 17], [36, 15.5], [47, 15.5]] },
+      { draw: 'road', pts: [[5.6, 15.6], [10.5, 15.7], [12.5, 15.1], [14, 14.2], [20.5, 14.1], [22.3, 16.3], [24, 17], [33, 17], [36, 15.5], [47, 15.5]] },
       { draw: 'road', pts: [[44.5, 7], [44.5, 15.5]], raised: true },
     ],
   },

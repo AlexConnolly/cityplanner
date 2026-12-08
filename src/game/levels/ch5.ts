@@ -39,7 +39,7 @@ const L48 = (() => {
   return m.rows();
 })();
 const L49 = (() => {
-  const m = new MapB(54, 26, 49).line([[17, -1], [18, 13], [16, 27]], 5, '^', 0.8).line([[36, -1], [35, 13], [37, 27]], 5, '^', 0.8);
+  const m = new MapB(54, 26, 49).line([[17, -1], [18, 13], [16, 27]], 5, '^', 0.8).line([[36, -1], [35, 13], [37, 27]], 5, '^', 0.8).line([[12, 7.5], [23, 7.5]], 2.6, '.', 0.1).line([[30, 18.5], [41, 18.5]], 2.6, '.', 0.1);
   m.blob(8, 22, 4, 1.6, 'f').blob(46, 3, 4, 1.4, 'f');
   return m.rows();
 })();
@@ -133,7 +133,7 @@ export const CH5: LevelDef[] = [
   },
   {
     id: 43, chapter: 5, name: 'Fly Me Home',
-    blurb: 'The village is behind a wall of mountains and the tunnel company has gone bust. There is one way left: up.',
+    blurb: 'The village is behind a wall of mountains that no road or railway can cross. There is one way left: up.',
     map: L43,
     buildings: [['office', 5, 9, 2, 2, 180], ...street('house', 46, 8, 6, 2.4, 8), ...street('house', 46, 14, 6, 2.4, 7)],
     budget: 180000, star2: 140000, star3: 120000,
@@ -284,21 +284,21 @@ export const CH5: LevelDef[] = [
   },
   {
     id: 49, chapter: 5, name: 'Mountain Metro',
-    blurb: 'Three valleys, two ridges and a rail budget that will not stretch to going round. Dig.',
+    blurb: 'Three valleys, two ridges, two gaps that refuse to line up, and a rail budget with nothing to spare.',
     map: L49,
-    limits: { tiles: { rail: 56 } },
+    limits: { tiles: { rail: 64 } },
     buildings: [['office', 25, 9, 2, 2, 150], ['office', 25, 14.4, 2, 2, 150], ...street('apartment', 3, 12.5, 3, 3, 25, 2, 2), ...street('apartment', 43, 12.5, 3, 3, 25, 2, 2)],
-    budget: 350000, star2: 295000, star3: 260000,
+    budget: 300000, star2: 255000, star3: 225000,
     tools: ['road', 'rail', 'station', 'bus', 'path', 'line', 'erase'],
-    features: ['raised', 'tunnel'],
+    features: ['raised'],
     carShare: 0.3,
-    hints: ['Tunnels count towards the rail limit too. Go straight through.'],
+    hints: ['The gaps do not line up. Weave one line through both.', 'Stations need a straight stretch of track.'],
     solution: [
-      { draw: 'rail', pts: [[2, 12.5], [52, 12.5]] },
-      { stop: 'station', at: [12, 12.5] },
-      { stop: 'station', at: [28.5, 12.5] },
-      { stop: 'station', at: [41, 12.5] },
-      { line: 'train', stops: [[12, 12.5], [28.5, 12.5], [41, 12.5]], vehicles: 2 },
+      { draw: 'rail', pts: [[2, 12.5], [12, 12.5], [13.6, 10.5], [14.8, 8.2], [18, 7.5], [21.2, 8.2], [22.4, 10.5], [24, 12.5], [30, 12.5], [31.4, 14.5], [32, 17.2], [35.5, 18.4], [39.2, 17.2], [39.8, 14.5], [41.5, 12.5], [52, 12.5]] },
+      { stop: 'station', at: [10, 12.5] },
+      { stop: 'station', at: [27, 12.5] },
+      { stop: 'station', at: [45, 12.5] },
+      { line: 'train', stops: [[10, 12.5], [27, 12.5], [45, 12.5]], vehicles: 2 },
     ],
     traps: [[]],
   },
@@ -314,7 +314,7 @@ export const CH5: LevelDef[] = [
     ],
     budget: 440000, star2: 350000, star3: 305000,
     tools: ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport', 'line', 'erase'],
-    features: ['raised', 'tunnel', 'intercity'],
+    features: ['raised', 'intercity'],
     carShare: 0.5,
     hints: ['Every district wants something different. Take them one at a time.'],
     solution: [

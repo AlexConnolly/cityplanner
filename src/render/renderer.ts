@@ -170,7 +170,7 @@ export class Renderer {
   networkChanged() {
     const w = this.world;
     const edges = [...w.net.edges.values()];
-    const groundIdx = new SegIndex(edges, (e, i) => e.pts[i].h < 0.05 && e.pts[i + 1].h < 0.05 && !(e.tunnel && e.tunnel[i]));
+    const groundIdx = new SegIndex(edges, (e, i) => e.pts[i].h < 0.05 && e.pts[i + 1].h < 0.05);
     const shadowIdx = new SegIndex(edges, (e, i) => e.pts[i].h > 0.3 || e.pts[i + 1].h > 0.3, 1.4);
     const junctionNodes = [...w.net.nodes.values()].filter((n) => n.h < 0.05 && w.net.degree(n.id, ['road', 'highway']) >= 3);
     const ctx: LineStyleCtx = { junctionNodes, shadowIdx };

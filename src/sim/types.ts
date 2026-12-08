@@ -39,7 +39,6 @@ export interface NetEdge {
   pts: Pt3[]; // sampled from a to b, ~0.25 tile spacing
   cum: number[]; // cumulative arc length per sample
   len: number;
-  tunnel?: boolean[]; // per sample: inside a mountain
   locked?: boolean; // part of the existing city: cannot be removed, costs nothing
 }
 

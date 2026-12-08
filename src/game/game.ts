@@ -604,7 +604,6 @@ export class Game {
     // vehicles
     if (this.sim) {
       for (const v of this.sim.cars) {
-        if (this.inTunnel(v)) continue;
         const [sx, sy] = toScreen(P, v.x, v.y, LAND_H + v.h);
         dyn.push({ key: v.x + v.y + (v.h > 0.3 ? 0.5 : v.h > 0.05 ? 0.47 : 0), spr: vs.cars[v.color % vs.cars.length].dirs[dirIndex(v.ang)], x: sx, y: sy });
       }
@@ -615,7 +614,6 @@ export class Game {
         } else if (v.atStop && !v.link) {
           // dwelling vehicles keep their last position
         }
-        if (this.inTunnel(v)) continue;
         const set = v.type === 'bus' ? vs.bus : v.type === 'train' ? vs.train : v.type === 'intercity' ? vs.intercity : v.type === 'ferry' ? vs.boat : vs.plane;
         const base = v.type === 'ferry' ? 0.05 : v.type === 'plane' ? 0 : LAND_H;
         const [sx, sy] = toScreen(P, v.x, v.y, base + v.h);
@@ -634,14 +632,6 @@ export class Game {
     }
     const { buf, n } = this.peopleBuffer();
     this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => this.zoneLabels(sc, toPx));
-  }
-
-  private inTunnel(v: { link: { e: { tunnel?: boolean[]; pts: Pt3[]; len: number }; dir: number; len: number } | null; p: number }) {
-    const l = v.link;
-    if (!l || !l.e.tunnel) return false;
-    const s = l.dir === 1 ? v.p : l.len - v.p;
-    const i = Math.round((s / l.e.len) * (l.e.pts.length - 1));
-    return !!l.e.tunnel[Math.max(0, Math.min(l.e.tunnel.length - 1, i))];
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -801,7 +791,7 @@ export class Game {
           const ang = Math.atan2(b.y - a.y, b.x - a.x);
           const nx = -Math.sin(ang) * hw, ny = Math.cos(ang) * hw;
           const p1 = sp(a.x + nx, a.y + ny, a.h), p2 = sp(b.x + nx, b.y + ny, b.h), p3 = sp(b.x - nx, b.y - ny, b.h), p4 = sp(a.x - nx, a.y - ny, a.h);
-          g.fillStyle = bad ? 'rgba(230,70,60,0.55)' : bp.tunnel[i] ? 'rgba(120,120,140,0.45)' : 'rgba(255,255,255,0.5)';
+          g.fillStyle = bad ? 'rgba(230,70,60,0.55)' : 'rgba(255,255,255,0.5)';
           g.beginPath(); g.moveTo(...p1); g.lineTo(...p2); g.lineTo(...p3); g.lineTo(...p4); g.closePath(); g.fill();
         }
       }

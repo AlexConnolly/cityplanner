@@ -890,7 +890,7 @@ export function buildingAccess(plan: Pick<Plan, 'net'>, b: Building): EdgePos | 
     if (e.kind !== 'road') continue;
     for (let i = 0; i < e.pts.length; i++) {
       const p = e.pts[i];
-      if (p.h > 0.05 || (e.tunnel && e.tunnel[i])) continue;
+      if (p.h > 0.05) continue;
       const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.d));
       const d = Math.hypot(dx, dy);
       if (d < bd) { bd = d; best = { e, s: e.cum[i] }; }
@@ -916,7 +916,7 @@ export function buildingAccesses(plan: Plan, b: Building): EdgePos[] {
     let bd = ACCESS_R, best = -1;
     for (let i = 0; i < e.pts.length; i++) {
       const p = e.pts[i];
-      if (p.h > 0.05 || (e.tunnel && e.tunnel[i])) continue;
+      if (p.h > 0.05) continue;
       const d = Math.hypot(Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), Math.max(b.y - p.y, 0, p.y - (b.y + b.d)));
       if (d < bd) { bd = d; best = i; }
     }

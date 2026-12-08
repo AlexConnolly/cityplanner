@@ -8,14 +8,14 @@ import type { Sim } from '../sim/sim';
 import { fmtCo2 } from '../util';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
-export type Feature = 'raised' | 'tunnel' | 'intercity';
+export type Feature = 'raised' | 'intercity';
 
 export type BSpec =
   | [kind: BuildingKind, x: number, y: number, w: number, d: number, people: number]
   | [kind: BuildingKind, x: number, y: number, w: number, d: number, people: number, seed: number];
 
 export interface PlanJSON {
-  edges: { kind: LineKind; pts: number[][]; tunnel?: number[]; locked?: boolean }[];
+  edges: { kind: LineKind; pts: number[][]; locked?: boolean }[];
   stops: { id: number; kind: StopKind; x: number; y: number; h: number; ang: number; locked?: boolean }[];
   lines: { mode: LineMode; stops: number[]; vehicles: number; color: number; locked?: boolean }[];
 }
@@ -70,7 +70,7 @@ export function makeWorld(def: LevelDef): World {
 }
 
 export function rulesOf(def: LevelDef): BuildRules {
-  return { tunnels: !!def.features?.includes('tunnel'), zones: def.zones ?? [] };
+  return { zones: def.zones ?? [] };
 }
 
 /** Car share used for road join points: none where the player has no road tool to act on them. */
@@ -124,7 +124,7 @@ export function planFromJSON(j: PlanJSON): Plan {
   for (const e of j.edges) {
     const pts: Pt3[] = e.pts.map(([x, y, h]) => ({ x, y, h }));
     const a = nodeAt(pts[0].x, pts[0].y, pts[0].h), b = nodeAt(pts[pts.length - 1].x, pts[pts.length - 1].y, pts[pts.length - 1].h);
-    const ne = net.addEdge(e.kind, pts, a.id, b.id, e.tunnel ? e.tunnel.map(Boolean) : undefined);
+    const ne = net.addEdge(e.kind, pts, a.id, b.id);
     if (e.locked) ne.locked = true;
   }
   for (const s of j.stops) { p.stops.set(s.id, { ...s }); p.nextId = Math.max(p.nextId, s.id + 1); }

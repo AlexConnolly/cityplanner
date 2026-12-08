@@ -44,7 +44,7 @@ export class Plan {
 
   toJSON() {
     return {
-      edges: [...this.net.edges.values()].map((e) => ({ kind: e.kind, pts: e.pts.map((p) => [round(p.x), round(p.y), round(p.h)]), tunnel: e.tunnel?.some(Boolean) ? e.tunnel.map((t) => (t ? 1 : 0)) : undefined, locked: e.locked || undefined })),
+      edges: [...this.net.edges.values()].map((e) => ({ kind: e.kind, pts: e.pts.map((p) => [round(p.x), round(p.y), round(p.h)]), locked: e.locked || undefined })),
       stops: [...this.stops.values()].map((s) => ({ id: s.id, kind: s.kind, x: round(s.x), y: round(s.y), h: round(s.h), ang: round(s.ang), locked: s.locked || undefined })),
       lines: [...this.lines.values()].map((l) => ({ mode: l.mode, stops: l.stops, vehicles: l.vehicles, color: l.color, locked: l.locked || undefined })),
     };
