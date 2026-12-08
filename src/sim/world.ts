@@ -1,4 +1,4 @@
-import { T, Building, Zone } from './types';
+import { T, Building, Zone, Pt } from './types';
 import { Network } from './network';
 import { hash2, rng, vnoise } from '../util';
 
@@ -20,6 +20,8 @@ export class World {
   trees: Tree[] = [];
   zones: Zone[] = [];
   net = new Network();
+  /** airport centres, kept in step with the plan like `net` */
+  pads: Pt[] = [];
   mountainH: Float32Array; // tiles of height per tile (0 off-mountain)
   /** building id per tile, -1 if free */
   occ: Int32Array;

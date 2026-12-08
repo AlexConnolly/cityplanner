@@ -88,6 +88,8 @@ export const C = {
   solar: c('solar', [52, 64, 104]),
   ac: c('ac', [196, 196, 196]),
   tarmac: c('tarmac', [90, 92, 98]),
+  runway: c('runway', [58, 60, 68]),
+  runwayLight: c('runwayLight', [196, 188, 150], [255, 226, 140]),
   personSkin: c('personSkin', [236, 196, 160]),
   stationRoof: c('stationRoof', [70, 140, 120]),
 };
@@ -403,6 +405,11 @@ export function airportModel(): VoxelModel {
   m.box(3, 3, 12, 31, 21, 13, C.concreteDark);
   m.box(36, 6, 1, 40, 10, 18, C.concrete); // control tower
   m.box(35, 5, 18, 41, 11, 20, C.glassTeal);
+  // runway along the front edge: centre dashes, threshold bars and edge lights that glow at night
+  m.box(0, 23, 0, 48, 32, 1, C.runway);
+  for (let x = 7; x < 41; x += 8) m.box(x, 27, 0, x + 4, 28, 1, C.white);
+  for (const x0 of [1, 45]) for (let y = 24; y < 31; y += 2) m.box(x0, y, 0, x0 + 2, y + 1, 1, C.white);
+  for (let x = 3; x < 48; x += 8) { m.box(x, 22, 1, x + 1, 23, 2, C.runwayLight); m.box(x, 31, 1, x + 1, 32, 2, C.runwayLight); }
   return m;
 }
 

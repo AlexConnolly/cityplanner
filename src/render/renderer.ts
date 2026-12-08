@@ -175,7 +175,7 @@ export class Renderer {
     const ctx: LineStyleCtx = { junctionNodes, shadowIdx };
     // trees cleared by construction
     const prevRemoved = this.removedTrees;
-    this.removedTrees = clearedTrees(w, edges);
+    this.removedTrees = clearedTrees(w, edges, w.pads);
     const treesChanged = prevRemoved.size !== this.removedTrees.size || [...this.removedTrees].some((i) => !prevRemoved.has(i));
     if (treesChanged) {
       this.shadowScene = this.groundScene();

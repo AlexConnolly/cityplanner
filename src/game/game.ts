@@ -4,7 +4,7 @@ import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule } from '../sim/types';
-import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy } from '../sim/build';
+import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
 import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult } from './level';
@@ -69,6 +69,7 @@ export class Game {
     if (def.prebuilt) applySteps(this.world, this.plan, def, def.prebuilt, true);
     if (saved) this.plan = saved;
     this.world.net = this.plan.net;
+    this.world.pads = airportPads(this.plan);
     r.weather = def.weather ?? 'clear';
     r.setWorld(this.world);
     this.tool = def.tools.find((t) => t !== 'erase') ?? 'road';
@@ -169,8 +170,8 @@ export class Game {
     sfx('undo', { rate: 1.15 });
   }
   private afterEdit() {
-    this.world.net = this.plan.net;
-    this.r.world.net = this.plan.net;
+    this.world.net = this.r.world.net = this.plan.net;
+    this.world.pads = this.r.world.pads = airportPads(this.plan);
     this.r.networkChanged();
     this.runsDirty = true;
     this.hooks.changed();

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { World } from '../src/sim/world';
 import { Plan } from '../src/sim/plan';
 import { parseMap } from '../src/sim/mapparse';
-import { planLine, commitLine, eraseAt, BuildRules } from '../src/sim/build';
+import { planLine, commitLine, eraseAt, BuildRules, clearedTrees } from '../src/sim/build';
 import { LineKind } from '../src/sim/types';
 import { planFromJSON } from '../src/game/level';
 
@@ -31,6 +31,25 @@ describe('build', () => {
     s.rules.zones = [{ rule: 'nature', x0: 8, y0: 0, x1: 12, y1: 20 }];
     expect(draw(s, 'road', [[2, 5], [18, 5]]).valid).toBe(false);
     expect(draw(s, 'road', [[2, 5], [18, 5]], true).valid).toBe(true);
+  });
+  it('a road drawn just past the ends of other roads joins them as junctions', () => {
+    const s = setup();
+    for (const y of [4, 9, 14]) draw(s, 'road', [[2, y], [20, y]]);
+    const bp = draw(s, 'road', [[20.06, 2], [20.06, 17]]);
+    expect(bp.reasons).toEqual([]);
+    expect(bp.valid).toBe(true);
+    const joined = [...s.plan.net.nodes.values()].filter((n) => Math.abs(n.x - 20) < 0.2 && s.plan.net.degree(n.id, ['road']) === 3);
+    expect(joined.length).toBe(3);
+  });
+  it('a road that stops short of another line far away is still refused when it runs alongside', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 5], [20, 5]]);
+    expect(draw(s, 'road', [[2, 5.5], [20, 5.5]]).valid).toBe(false);
+  });
+  it('an airport clears the trees and props on its footprint', () => {
+    const s = setup();
+    s.w.trees = [{ x: 10.9, y: 5.7, kind: 'rock' }, { x: 12, y: 5, kind: 'oak' }] as typeof s.w.trees;
+    expect([...clearedTrees(s.w, [], [{ x: 10, y: 5 }])]).toEqual([0]);
   });
   it('draws a straight road', () => {
     const s = setup();

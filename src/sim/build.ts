@@ -162,7 +162,19 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
       if (seen.has(key)) continue;
       seen.add(key);
       const c = r.e.pts[r.i], d = r.e.pts[r.i + 1];
-      const x = segX(a, b, c, d);
+      let x = segX(a, b, c, d);
+      // a line drawn just past the end of another line meets it there, as long as that end can be a junction
+      let nearEnd = false;
+      if (!x && (r.i === 0 || r.i === r.e.pts.length - 2)) {
+        const sl = Math.hypot(d.x - c.x, d.y - c.y) || 1e-9, ext = (HW[kind] + HW[r.e.kind]) / sl;
+        const c2 = r.i === 0 ? { x: c.x - (d.x - c.x) * ext, y: c.y - (d.y - c.y) * ext } : c;
+        const d2 = r.i === r.e.pts.length - 2 ? { x: d.x + (d.x - c.x) * ext, y: d.y + (d.y - c.y) * ext } : d;
+        const xe = segX(a, b, c2, d2);
+        if (xe) {
+          const u = (xe[1] * (1 + (r.i === 0 ? ext : 0) + (d2 !== d ? ext : 0)) - (r.i === 0 ? ext : 0));
+          if (u < 0 || u > 1) { x = [xe[0], clamp(u, 0, 1)]; nearEnd = true; }
+        }
+      }
       if (!x) continue;
       const [t, u] = x;
       const sNew = cum[i] + t * (cum[i + 1] - cum[i]);
@@ -181,10 +193,11 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
       else if (dh >= 0.55) type = 'flyover';
       else type = 'conflict';
       if (type === 'junction' && (hn > 0.05 && Math.abs(hn - RAISED_H) > 0.05)) type = 'conflict'; // no junctions on ramps
-      if (type === 'junction' && (sOld < 0.3 || sOld > r.e.len - 0.3)) {
-        // crossing right at an existing node: join there
-      }
-      crossings.push({ i, t, sNew, edge: r.e.id, sOld, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, type });
+      if (nearEnd && type !== 'junction') continue;
+      const px = nearEnd ? (u === 0 ? c.x : d.x) : a.x + (b.x - a.x) * t, py = nearEnd ? (u === 0 ? c.y : d.y) : a.y + (b.y - a.y) * t;
+      // two lines meeting at one node are one junction, not two
+      if (type === 'junction' && crossings.some((k) => k.type === 'junction' && Math.abs(k.sNew - sNew) < 0.3 && Math.hypot(k.x - px, k.y - py) < 0.3)) continue;
+      crossings.push({ i, t, sNew, edge: r.e.id, sOld, x: px, y: py, type });
     }
   }
   crossings.sort((p, q) => p.sNew - q.sNew);
@@ -545,10 +558,12 @@ export function planCost(world: World, plan: Plan, vehicleCost: (mode: string) =
 }
 
 /** Indices of trees removed by construction (anything within an edge's half width). */
-export function clearedTrees(world: World, edges: NetEdge[]): Set<number> {
+/** Trees and props removed by construction: along lines, and on the 3×2 footprint of each airport in `pads`. */
+export function clearedTrees(world: World, edges: NetEdge[], pads: Pt[] = []): Set<number> {
   const out = new Set<number>();
   const idx = new SegIndex(edges, () => true, 1);
   world.trees.forEach((t, i) => {
+    if (pads.some((p) => Math.abs(t.x - p.x) < 1.6 && Math.abs(t.y - p.y) < 1.1)) { out.add(i); return; }
     const l = idx.at(t.x, t.y);
     if (!l) return;
     for (const { e, i: si } of l) {
@@ -561,8 +576,10 @@ export function clearedTrees(world: World, edges: NetEdge[]): Set<number> {
   return out;
 }
 
+export const airportPads = (plan: Plan, locked?: boolean): Pt[] => [...plan.stops.values()].filter((s) => s.kind === 'airport' && (!locked || s.locked));
+
 export function natureTreesCut(world: World, plan: Plan) {
   let n = 0;
-  for (const i of clearedTrees(world, [...plan.net.edges.values()])) if (world.trees[i].nature) n++;
+  for (const i of clearedTrees(world, [...plan.net.edges.values()], airportPads(plan))) if (world.trees[i].nature) n++;
   return n;
 }

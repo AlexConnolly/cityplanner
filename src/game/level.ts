@@ -3,7 +3,7 @@ import { Plan, LineMode, StopKind } from '../sim/plan';
 import { parseMap } from '../sim/mapparse';
 import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
 import type { Weather, SimConfig } from '../sim/sim';
-import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop } from '../sim/build';
+import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
 import type { Sim } from '../sim/sim';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
@@ -146,9 +146,9 @@ export const levelCost = (world: World, plan: Plan) => planCost(world, plan, (m)
 /** Protected trees cut by the player's own (unlocked) construction. */
 export function treesCut(world: World, plan: Plan) {
   const edges = [...plan.net.edges.values()];
-  const base = clearedTrees(world, edges.filter((e) => e.locked));
+  const base = clearedTrees(world, edges.filter((e) => e.locked), airportPads(plan, true));
   let n = 0;
-  for (const i of clearedTrees(world, edges)) if (world.trees[i].nature && !base.has(i)) n++;
+  for (const i of clearedTrees(world, edges, airportPads(plan))) if (world.trees[i].nature && !base.has(i)) n++;
   return n;
 }
 
