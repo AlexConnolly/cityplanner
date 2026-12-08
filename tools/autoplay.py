@@ -1,11 +1,14 @@
 # Play a level's reference solution with real mouse and keyboard input, then run it and report the result.
 # python tools/autoplay.py <level> [<level> ...]   (dev server on :5199; screenshots go to shots/auto-<level>-*.png)
+# RETRY=1 first builds the level's trap (TRAP=<index>, default 0), which must fail, then edits the design with Undo and builds the solution.
 import sys, json, asyncio
 from playwright.async_api import async_playwright
 
 ORDER = ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport']
 import os
 DEBUG = os.environ.get("DEBUG") == "1"
+RETRY = os.environ.get("RETRY") == "1"
+TRAP = int(os.environ.get("TRAP", "0"))
 SAFE = (330, 140, 1270, 740)  # screen rect clear of the HUD panels
 
 async def play(b, lvl):
@@ -20,7 +23,7 @@ async def play(b, lvl):
     await pg.wait_for_timeout(900)
     await pg.screenshot(path=f"shots/auto-{lvl}-brief.png")
     await pg.click(".modal .btn.primary"); await pg.wait_for_timeout(500)
-    d = await pg.evaluate("({sol: app.game.def.solution, tools: app.game.def.tools})")
+    d = await pg.evaluate("({sol: app.game.def.solution, traps: app.game.def.traps || [], tools: app.game.def.tools})")
     avail = [t for t in ORDER if t in d["tools"]]
 
     async def at(wx, wy):
@@ -39,44 +42,65 @@ async def play(b, lvl):
     async def tool(t):
         await pg.keyboard.press(str(avail.index(t) + 1)); await pg.wait_for_timeout(60)
 
-    for st in d["sol"]:
-        if "draw" in st:
-            await tool(st["draw"])
-            if bool(st.get("raised")) != await pg.evaluate("app.game.raised"):
-                await pg.keyboard.press("q"); await pg.wait_for_timeout(60)
-            for p in st["pts"]: await click(*p)
-            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(60)
-        elif "stop" in st:
-            await tool(st["stop"]); await click(*st["at"])
-        else:
-            await pg.keyboard.press("l"); await pg.wait_for_timeout(60)
-            for p in st["stops"]: await click(*p)
-            await pg.keyboard.press("Enter"); await pg.wait_for_timeout(150)
-            lid = await pg.evaluate("Math.max(...app.game.plan.lines.keys())")
-            if st["line"] == "intercity":
-                await pg.click(f"[data-ic='{lid}']"); await pg.wait_for_timeout(150)
-            for _ in range(st["vehicles"] - 1):
-                await pg.click(f"[data-v='{lid}'][data-d='1']"); await pg.wait_for_timeout(60)
-        if DEBUG: print("  step", json.dumps(st), "cost", await pg.evaluate("app.game.cost()"))
+    async def build(steps):
+        for st in steps:
+            if "draw" in st:
+                await tool(st["draw"])
+                if bool(st.get("raised")) != await pg.evaluate("app.game.raised"):
+                    await pg.keyboard.press("q"); await pg.wait_for_timeout(60)
+                for p in st["pts"]: await click(*p)
+                await pg.keyboard.press("Escape"); await pg.wait_for_timeout(60)
+            elif "stop" in st:
+                await tool(st["stop"]); await click(*st["at"])
+            else:
+                await pg.keyboard.press("l"); await pg.wait_for_timeout(60)
+                for p in st["stops"]: await click(*p)
+                await pg.keyboard.press("Enter"); await pg.wait_for_timeout(150)
+                lid = await pg.evaluate("app.game.plan.lines.size ? Math.max(...app.game.plan.lines.keys()) : null")
+                if lid is None: continue
+                if st["line"] == "intercity":
+                    await pg.click(f"[data-ic='{lid}']"); await pg.wait_for_timeout(150)
+                for _ in range(st["vehicles"] - 1):
+                    await pg.click(f"[data-v='{lid}'][data-d='1']"); await pg.wait_for_timeout(60)
+            if DEBUG: print("  step", json.dumps(st), "cost", await pg.evaluate("app.game.cost()"))
 
-    if await pg.evaluate("app.game.raised"): await pg.keyboard.press("q")
-    built = await pg.evaluate("({cost: app.game.cost(), lines: app.game.plan.lines.size, stops: app.game.plan.stops.size})")
-    await pg.evaluate("(() => { const g = app.game, w = g.world; g.camTarget = { ...g.camTarget, x: w.W / 2, y: w.H / 2 }; })()")
-    await pg.wait_for_timeout(800)
-    await pg.screenshot(path=f"shots/auto-{lvl}-built.png")
-    await pg.click("[data-a=start]"); await pg.wait_for_timeout(600)
-    warn = await pg.evaluate("document.querySelector('.modal h2')?.textContent || null")
-    if warn:
-        await pg.screenshot(path=f"shots/auto-{lvl}-warn.png")
-        await pg.click(".modal [data-a=go]"); await pg.wait_for_timeout(400)
-    await pg.click("[data-s='8']")
-    await pg.wait_for_timeout(9000)
-    await pg.screenshot(path=f"shots/auto-{lvl}-run.png")
-    await pg.wait_for_function("app.game.phase === 'done'", polling=1000, timeout=180000)
-    await pg.wait_for_timeout(3500)
-    await pg.screenshot(path=f"shots/auto-{lvl}-result.png")
-    r = await pg.evaluate("(() => { const r = app.game.result; return { success: r.success, stars: r.stars, cost: r.cost, onTime: r.onTime, total: r.total }; })()")
-    print(lvl, json.dumps({"built": built, "warning": warn, "result": r, "errors": errs[:3]}))
+        if await pg.evaluate("app.game.raised"): await pg.keyboard.press("q")
+
+    async def run(tag):
+        built = await pg.evaluate("({cost: app.game.cost(), lines: app.game.plan.lines.size, stops: app.game.plan.stops.size})")
+        await pg.evaluate("(() => { const g = app.game, w = g.world; g.camTarget = { ...g.camTarget, x: w.W / 2, y: w.H / 2 }; })()")
+        await pg.wait_for_timeout(800)
+        await pg.screenshot(path=f"shots/auto-{lvl}{tag}-built.png")
+        await pg.click("[data-a=start]"); await pg.wait_for_timeout(600)
+        warn = await pg.evaluate("document.querySelector('.modal h2')?.textContent || null")
+        if warn:
+            await pg.screenshot(path=f"shots/auto-{lvl}{tag}-warn.png")
+            await pg.click(".modal [data-a=go]"); await pg.wait_for_timeout(400)
+        await pg.click("[data-s='8']")
+        await pg.wait_for_timeout(9000)
+        await pg.screenshot(path=f"shots/auto-{lvl}{tag}-run.png")
+        await pg.wait_for_function("app.game.phase === 'done'", polling=1000, timeout=180000)
+        await pg.wait_for_timeout(3500)
+        await pg.screenshot(path=f"shots/auto-{lvl}{tag}-result.png")
+        r = await pg.evaluate("(() => { const r = app.game.result; return { success: r.success, stars: r.stars, cost: r.cost, onTime: r.onTime, total: r.total, why: r.failReasons }; })()")
+        return {"built": built, "warning": warn, "result": r}
+
+    out = {}
+    if RETRY:
+        base = await pg.evaluate("app.game.cost()")
+        await build(d["traps"][TRAP] if len(d["traps"]) > TRAP else [])
+        out["trap"] = await run("-trap")
+        await pg.click(".modal [data-a=edit]"); await pg.wait_for_timeout(500)
+        for _ in range(80):
+            if await pg.evaluate("app.game.cost()") <= base: break
+            await pg.click("[data-a=undo]"); await pg.wait_for_timeout(60)
+        out["undone"] = await pg.evaluate("app.game.cost()") <= base
+    await build(d["sol"])
+    out["solution"] = await run("")
+    out["nextUnlocked"] = await pg.evaluate(f"(async () => {{ const u = performance.getEntriesByType('resource').map(e => e.name).find(n => n.includes('/src/game/progress.ts')); return (await import(u)).unlocked({lvl + 1}); }})()")
+    out["nextButton"] = await pg.evaluate("!!document.querySelector('.modal [data-a=next]')")
+    out["errors"] = errs[:3]
+    print(lvl, json.dumps(out))
     await pg.close()
 
 async def main():
