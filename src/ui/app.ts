@@ -528,9 +528,9 @@ export class App {
       if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
     }
     for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);
-    if (def.limits?.stops !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.stops} stops</li>`);
-    if (def.limits?.lines !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.lines} transit lines</li>`);
-    if (def.limits?.vehicles !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.vehicles} vehicles</li>`);
+    if (def.limits?.stops !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.stops} stop${def.limits.stops === 1 ? '' : 's'}</li>`);
+    if (def.limits?.lines !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.lines} transit line${def.limits.lines === 1 ? '' : 's'}</li>`);
+    if (def.limits?.vehicles !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} ${def.limits.vehicles === 1 ? 'Only 1 vehicle' : `At most ${def.limits.vehicles} vehicles`}</li>`);
     for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${v} tiles of ${k}</li>`);
     for (const n of def.newThings ?? []) rules.push(`<li class="new">${ic('star', '#f28c38')} ${n}<span class="tag">NEW</span></li>`);
     const tools = TOOL_ORDER.filter((t) => def.tools.includes(t) && t !== 'erase');
