@@ -14,7 +14,7 @@ const L26 = (() => {
 })();
 const L27 = (() => { const m = new MapB(46, 20, 27).line([[22.5, -2], [22.5, 17.5]], 9, '^', 0.8).line([[15, 10], [22.5, 8.2], [30, 10]], 2.2, '.', 0.1); m.blob(8, 17, 3, 1.4, 'f').blob(36, 17, 4, 1.4, 'f'); return m.rows(); })();
 const L28 = new MapB(46, 20, 28).line([[22, -1], [23, 10], [21.5, 21]], 2.4, '~').blob(10, 17, 4, 1.6, 'f').blob(34, 2.5, 4, 1.4, 'f').blob(36, 17.5, 3, 1.3, ',').rows();
-const L29 = (() => { const m = new MapB(46, 22, 29).line([[16, -1], [17, 9], [15, 23]], 5, '^', 0.7).line([[11, 10.1], [22, 10.1]], 5.2, '.', 0.1).line([[31, -1], [30, 12], [32, 23]], 2.4, '~'); m.blob(8, 18, 4, 1.8, 'f').blob(40, 4, 3, 1.5, 'f'); return m.rows(); })();
+const L29 = (() => { const m = new MapB(46, 22, 29).line([[16, -1], [17, 9], [15, 23]], 5, '^', 0.7).line([[11, 10.1], [22, 10.1]], 5.2, '.', 0.1).line([[31, -1], [30, 12], [32, 23]], 2.4, '~'); m.blob(8, 19, 4, 1.8, 'f').blob(40, 3, 3, 1.5, 'f'); return m.rows(); })();
 const L30 = (() => {
   const m = new MapB(50, 26, 30).line([[18, -1], [19, 9], [17, 16], [18, 27]], 5, '^', 0.7).line([[12, 8.4], [24, 8.4]], 2, '.', 0.1).line([[11, 13], [24, 13]], 3.8, '.', 0.1).line([[34, -1], [33, 13], [35, 27]], 2.6, '~');
   m.blob(43, 21.5, 4, 2, '~').blob(10, 23.5, 4, 1.6, 'f').blob(26, 2, 3, 1.2, 'f');
@@ -221,28 +221,27 @@ export const CH3: LevelDef[] = [
   },
   {
     id: 29, chapter: 3, name: 'Fog in the Valley',
-    blurb: 'Thick fog rolls down the valley and drivers slow to a crawl. The trains have signals and keep going.',
+    blurb: 'Concert night, and fog fills the valley. The office crowd drives east through the gap while sixty fans drive west to the arena. Everyone crawls in the fog, so nobody can afford to wait.',
     map: L29,
     weather: 'fog',
-    buildings: [['office', 3, 7, 2, 2, 110], ['office', 3, 11.2, 2, 2, 110], ...street('house', 22, 6.4, 3, 2.4, 9), ...street('house', 36, 13.8, 4, 2.4, 9), ...street('terrace', 22, 19, 2, 3, 12, 2, 1)],
-    budget: 400000, star2: 330000, star3: 280000,
-    tools: ['road', 'rail', 'station', 'bus', 'line', 'erase'],
+    buildings: [['office', 3, 3, 2, 2, 85], ['office', 3, 6.6, 2, 2, 85], ['arena', 4, 13.5, 4, 3, 0], ...street('house', 34, 10.2, 5, 2.4, 10, 1, 1, 'bottom')],
+    fans: 60,
+    budget: 95000, star2: 85000, star3: 78000,
+    tools: ['road', 'highway', 'erase'],
     features: ['raised'],
-    carShare: 0.5,
-    hints: ['Fog slows cars a little. Trains and buses are not affected.'],
+    carShare: 1,
+    departSpread: 15,
+    hints: ['Fog slows every car, so a minute in a queue costs more.', 'Fans and commuters share the gap. Keep their roads apart.'],
     newThings: ['Fog: drivers slow down'],
     solution: [
-      { draw: 'rail', pts: [[3, 10], [44.5, 10]] },
-      { stop: 'station', at: [5.5, 10] },
-      { stop: 'station', at: [24, 10] },
-      { stop: 'station', at: [41, 10] },
-      { line: 'train', stops: [[5.5, 10], [24, 10], [41, 10]], vehicles: 1 },
-      { draw: 'road', pts: [[2.5, 6.4], [10.5, 6.4], [13.5, 8.3], [19.5, 8.3], [22, 6.4], [38.5, 6.4]] },
-      { draw: 'road', pts: [[2.5, 13.8], [10.5, 13.8], [13.5, 11.9], [19.5, 11.9], [22, 13.8], [45, 13.8]] },
-      { draw: 'road', pts: [[38, 6.4], [38, 13.8]], raised: true },
-      { draw: 'road', pts: [[23, 13.8], [21, 15.6], [21, 19]] },
-      { draw: 'road', pts: [[21, 19], [29, 19]] },
+      { draw: 'road', pts: [[2.5, 5.8], [10, 5.8], [13, 9.3], [21, 9.3], [24, 10.2], [45.5, 10.2]] },
+      { draw: 'road', pts: [[45.5, 12.9], [24, 12.9], [21, 11.6], [13, 11.6], [8.6, 13.2]] },
     ],
+    traps: [[
+      { draw: 'road', pts: [[2.5, 5.8], [10, 5.8], [13, 9.3], [21, 9.3], [24, 10.2], [45.5, 10.2]] },
+      { draw: 'road', pts: [[11.5, 7.5], [9, 12.9]] },
+    ]],
+    trapWhy: ['jam'],
   },
   {
     id: 30, chapter: 3, name: 'Mountain City',

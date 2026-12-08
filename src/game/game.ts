@@ -1101,8 +1101,8 @@ export class Game {
       let y = y0 - (lost.get(b) && queued.get(b) ? 64 : 43) * dpr;
       const rows: [string, string][] = [];
       const fans = b.residents > 0; // only fans set out from homes
-      if (queued.get(b)) rows.push([`${queued.get(b)} ${fans ? 'fans ' : ''}waiting to drive out`, fans ? '#8a4fd1' : '#b63b33']);
-      if (lost.get(b)) rows.push([`${lost.get(b)} ${fans ? 'fans have no way to the show' : 'have no way home'}`, '#24324a']);
+      if (queued.get(b)) rows.push([`${queued.get(b)} ${fans ? (queued.get(b) === 1 ? 'fan ' : 'fans ') : ''}waiting to drive out`, fans ? '#8a4fd1' : '#b63b33']);
+      if (lost.get(b)) rows.push([`${lost.get(b)} ${fans ? (lost.get(b) === 1 ? 'fan has no way to the show' : 'fans have no way to the show') : 'have no way home'}`, '#24324a']);
       for (const [t, col] of rows) {
         const w = sc.measureText(t).width + 12 * dpr, h = 18 * dpr;
         sc.fillStyle = col;

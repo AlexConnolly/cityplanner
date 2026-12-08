@@ -50,6 +50,7 @@ export interface LevelDef {
   maxCo2?: number;
   events?: { at: number; office: number; workers: number }[];
   fans?: number; // people who drive from the homes to the arena, due at 6:00
+  fanSpread?: number;
   prebuilt?: SolStep[];
   solution: SolStep[];
   /** Naive designs that must fail: proof the level asks for the new idea. Never shown to players. */
@@ -85,7 +86,7 @@ export function joinShare(def: LevelDef) {
 }
 
 export function simConfig(def: LevelDef, seed = 1): SimConfig {
-  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans };
+  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread };
 }
 
 export const VEHICLE_COST: Record<LineMode, number> = { bus: 4000, train: 15000, intercity: 30000, ferry: 8000, air: 35000 };

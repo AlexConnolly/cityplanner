@@ -7,7 +7,7 @@ import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
-import { DEADLINE, SHOW_TIME, Person, LostCause, stopName } from '../sim/sim';
+import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName } from '../sim/sim';
 import { STOP_COST, BASE_COST } from '../sim/build';
 import { thumbnail } from './thumb';
 import { nightness } from '../render/renderer';
@@ -534,7 +534,7 @@ export class App {
       if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised</li>`);
       if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
     }
-    if (def.fans) rules.push(`<li>${ic('star', '#8a4fd1')} <span><b>${def.fans} fans</b> leave home for the arena between 5:00 and 5:30. The show starts at 6:00 PM.</span></li>`);
+    if (def.fans) rules.push(`<li>${ic('star', '#8a4fd1')} <span><b>${def.fans} fans</b> leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}. The show starts at 6:00 PM.</span></li>`);
     for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);
     if (def.limits?.stops !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.stops} stop${def.limits.stops === 1 ? '' : 's'}</li>`);
     if (def.limits?.lines !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.lines} transit line${def.limits.lines === 1 ? '' : 's'}</li>`);

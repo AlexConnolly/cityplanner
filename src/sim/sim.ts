@@ -24,6 +24,7 @@ export interface SimConfig {
   departSpread: number; // minutes over which offices empty
   events?: { at: number; office: number; workers: number }[];
   fans?: number; // people who drive from the homes to the arena
+  fanSpread?: number; // minutes over which fans leave home, from 5:00
 }
 
 export const VEH = {
@@ -175,7 +176,7 @@ export class Sim {
   private spawnPeople() {
     let id = 0;
     for (const c of commuters(this.world, this.cfg)) {
-      const depart = c.fan ? (c.k / this.cfg.fans!) * FAN_SPREAD + this.rnd() * 1.5 : c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
+      const depart = c.fan ? (c.k / this.cfg.fans!) * (this.cfg.fanSpread ?? FAN_SPREAD) + this.rnd() * 1.5 : c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
       this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart, c.fan ? SHOW_TIME : DEADLINE));
     }
   }
