@@ -188,7 +188,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .menu-buttons .btn { width: 100%; }
 .menu-foot { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; color: rgba(255, 255, 255, 0.75); font-weight: 700; font-size: 13px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
 
-.picker { width: min(1180px, 94vw); height: min(780px, 90vh); display: flex; flex-direction: column; padding: 22px 26px; }
+.picker { width: min(1180px, 94vw); max-height: min(780px, 90vh); display: flex; flex-direction: column; padding: 22px 26px; }
 .picker-head { display: flex; align-items: center; gap: 16px; }
 .picker-head h2 { font-family: 'Pix'; margin: 0; font-size: 42px; font-weight: 400; flex: 1; }
 .career { display: flex; align-items: center; gap: 8px; font-family: 'Pix'; font-size: 22px; padding: 8px 14px; border-radius: 12px; background: var(--paper-2); }

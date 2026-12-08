@@ -1,5 +1,5 @@
 // Audio: open-licensed recordings only (see public/audio/CREDITS.md).
-export type Sfx = 'click' | 'hover' | 'place' | 'placeStop' | 'erase' | 'invalid' | 'start' | 'win' | 'lose' | 'star' | 'unlock' | 'undo' | 'toggle' | 'arrive' | 'whoosh' | 'open' | 'close';
+export type Sfx = 'click' | 'hover' | 'place' | 'placeStop' | 'erase' | 'invalid' | 'start' | 'win' | 'lose' | 'star' | 'unlock' | 'undo' | 'toggle' | 'arrive' | 'open' | 'close';
 
 const FILES: Record<Sfx, string[]> = {
   click: ['click.ogg'],
@@ -16,7 +16,6 @@ const FILES: Record<Sfx, string[]> = {
   undo: ['undo.ogg'],
   toggle: ['toggle.ogg'],
   arrive: ['arrive.ogg'],
-  whoosh: ['whoosh.ogg'],
   open: ['open.ogg'],
   close: ['close.ogg'],
 };
