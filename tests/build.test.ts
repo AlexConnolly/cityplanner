@@ -3,7 +3,7 @@ import { World } from '../src/sim/world';
 import { Plan } from '../src/sim/plan';
 import { parseMap } from '../src/sim/mapparse';
 import { planLine, commitLine, eraseAt, BuildRules, clearedTrees } from '../src/sim/build';
-import { LineKind } from '../src/sim/types';
+import { LineKind, RAISED_H } from '../src/sim/types';
 import { planFromJSON } from '../src/game/level';
 
 function setup(rows?: string[]) {
@@ -124,5 +124,20 @@ describe('build', () => {
     const s = setup();
     s.w.addBuilding({ kind: 'house', x: 6, y: 4, w: 1, d: 1, seed: 1, workers: 0, residents: 2, door: { x: 6.5, y: 5 } });
     expect(draw(s, 'road', [[2, 4.5], [12, 4.5]]).valid).toBe(false);
+  });
+  it('a raised line drawn click by click stays raised between clicks', () => {
+    const s = setup();
+    const seg = (a: [number, number], b: [number, number], hold: boolean) => {
+      const bp = planLine(s.w, s.plan, s.rules, 'road', true, [{ x: a[0], y: a[1] }, { x: b[0], y: b[1] }], false, hold);
+      expect(bp.valid).toBe(true);
+      commitLine(s.plan, bp);
+      return bp;
+    };
+    const first = seg([2, 10], [12, 10], true);
+    expect(first.pts[first.pts.length - 1].h).toBeCloseTo(RAISED_H);
+    const second = seg([12, 10], [22, 10], true);
+    expect(Math.min(...second.pts.map((p) => p.h))).toBeCloseTo(RAISED_H);
+    const last = planLine(s.w, s.plan, s.rules, 'road', true, [{ x: 22, y: 10 }, { x: 28, y: 10 }]);
+    expect(last.pts[last.pts.length - 1].h).toBeCloseTo(0);
   });
 });

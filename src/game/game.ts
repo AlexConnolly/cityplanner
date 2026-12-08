@@ -44,6 +44,7 @@ export class Game {
   // input
   stroke: Pt[] | null = null;
   anchor: Pt | null = null; // click-to-click drawing
+  private held: { a: Pt; b: Pt; kind: LineKind } | null = null; // last click-by-click raised piece, end still up
   preview: BuildPlan | null = null;
   /** The part of the preview that will be built on release: all of it, a start of it, or nothing. */
   buildable: BuildPlan | null = null;
@@ -216,6 +217,7 @@ export class Game {
   }
   undo() {
     if (this.phase !== 'build' || !this.undoStack.length) return;
+    this.held = null;
     this.redoStack.push(this.plan);
     this.plan = this.undoStack.pop()!;
     this.afterEdit();
@@ -232,6 +234,7 @@ export class Game {
   }
   redo() {
     if (this.phase !== 'build' || !this.redoStack.length) return;
+    this.held = null;
     this.undoStack.push(this.plan);
     this.plan = this.redoStack.pop()!;
     this.afterEdit();
@@ -263,6 +266,7 @@ export class Game {
     this.hooks.changed();
   }
   cancelDraft() {
+    this.lowerHeldEnd();
     this.stroke = null;
     this.anchor = null;
     this.preview = null;
@@ -270,6 +274,22 @@ export class Game {
     this.lineDraft = null;
     this.editingLine = null;
     this.hooks.tip(0, 0, null);
+  }
+
+  /** A click-by-click raised line keeps its end up while it carries on; when the chain stops, ramp the last piece down. */
+  private lowerHeldEnd() {
+    const h = this.held;
+    this.held = null;
+    const before = this.undoStack[this.undoStack.length - 1];
+    if (!h || !before) return;
+    const bp = planLine(this.world, before, this.rules, h.kind, true, [h.a, h.b]);
+    if (!bp.valid) { this.hooks.toast('Too short to ramp down here: carry on from the end', 'bad'); return; }
+    this.plan = before;
+    this.undoStack.pop();
+    this.snapshot();
+    commitLine(this.plan, bp);
+    tidy(this.world, this.plan);
+    this.afterEdit();
   }
 
   editLine(id: number) {
@@ -287,7 +307,7 @@ export class Game {
     const kind = LINE_TOOLS[this.tool];
     const raw = this.stroke ?? (this.anchor ? [this.anchor, { x: this.mouse.wx, y: this.mouse.wy }] : null);
     if (!kind || !raw) return;
-    const make = (r: Pt[]) => planLine(this.world, this.plan, this.rules, kind, this.raised, r, !!this.stroke);
+    const make = (r: Pt[]) => planLine(this.world, this.plan, this.rules, kind, this.raised, r, !!this.stroke, !this.stroke);
     this.preview = make(raw);
     this.buildable = buildablePrefix(raw, make, (bp) => !this.limitReason(bp), this.preview);
     this.annotatePreview();
@@ -491,8 +511,12 @@ export class Game {
       if (this.anchor) {
         // second click of click-to-click mode commits and chains
         this.refreshPreview();
-        const built = this.commitPreview();
-        if (built) { const end = built.pts[built.pts.length - 1]; this.anchor = { x: end.x, y: end.y }; }
+        const from = this.anchor, built = this.commitPreview();
+        if (built) {
+          const end = built.pts[built.pts.length - 1];
+          this.held = built.raised && !built.end ? { a: from, b: { x: end.x, y: end.y }, kind: built.kind } : null;
+          this.anchor = { x: end.x, y: end.y };
+        }
         this.refreshPreview();
         return;
       }

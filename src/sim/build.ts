@@ -127,8 +127,8 @@ function roundCorners(p: Pt[]): Pt[] {
   return q;
 }
 
-/** round: smooth the corners of a hand-drawn stroke. */
-export function planLine(world: World, plan: Plan, rules: BuildRules, kind: LineKind, raised: boolean, raw: Pt[], round = false): BuildPlan {
+/** round: smooth the corners of a hand-drawn stroke. holdEnd: a raised line keeps its free end up, for the next click to carry on from. */
+export function planLine(world: World, plan: Plan, rules: BuildRules, kind: LineKind, raised: boolean, raw: Pt[], round = false, holdEnd = false): BuildPlan {
   const H = raised ? RAISED_H : 0;
   const reasons = new Set<string>();
   let ctrl = simplify(raw, 0.3);
@@ -149,7 +149,7 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
   const bad = new Array<boolean>(n).fill(false);
   // --- height profile
   // free ends of raised lines ramp down to the ground so a single stroke makes a usable flyover
-  const hs = start ? start.h : 0, he = end ? end.h : 0;
+  const hs = start ? start.h : 0, he = end ? end.h : holdEnd ? H : 0;
   const hBase = cum.map((s) => {
     let h = H;
     if (Math.abs(hs - H) > 0.01 && s < RAMP_LEN) h = hs + (H - hs) * smooth(s / RAMP_LEN);
