@@ -64,6 +64,17 @@ export class App {
 
   resize() {
     this.r.resize(innerWidth, innerHeight, devicePixelRatio || 1);
+    this.fitBar();
+  }
+
+  /** Centre the toolbar between the undo strip and the go button; shrink it if it would touch either. */
+  private fitBar() {
+    const tb = this.ui.querySelector('#toolbar') as HTMLElement | null;
+    const undo = this.ui.querySelector('#side .undo'), go = this.ui.querySelector('#go');
+    if (!tb || !undo || !go) return;
+    const l = undo.getBoundingClientRect().right + 12, r = go.getBoundingClientRect().left - 12;
+    tb.style.left = `${(l + r) / 2}px`;
+    tb.style.transform = `translateX(-50%) scale(${Math.min(1, (r - l) / Math.max(1, tb.offsetWidth))})`;
   }
 
   // ------------------------------------------------------------------ loop
@@ -224,7 +235,7 @@ export class App {
       <div class="logo">City<span>Planner</span></div>
       <div class="tagline">Get everyone home by 6:30.</div>
       <div class="menu-buttons">
-        <button class="btn primary big" data-a="play">${pixImg('play', '#fff', 4)} Play</button>
+        <button class="btn primary big" data-a="play">${pixImg('play', '#24324a', 4)} Play</button>
         <button class="btn big" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
         <button class="btn big" data-a="credits">${pixImg('info', '#24324a', 3)} Credits</button>
       </div>
@@ -397,6 +408,7 @@ export class App {
     tb.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => g.setTool((b as HTMLElement).dataset.t as ToolId)));
     tb.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { if ((+(b as HTMLElement).dataset.l! === 1) !== g.raised) g.toggleRaised(); }));
     tb.querySelectorAll('button').forEach((b) => b.addEventListener('mouseenter', () => sfx('hover')));
+    this.fitBar();
   }
 
   private renderGo() {
@@ -404,7 +416,7 @@ export class App {
     const go = this.ui.querySelector('#go') as HTMLElement;
     if (!go) return;
     if (g.phase === 'build') {
-      go.innerHTML = `<button class="btn primary big" data-a="start">${pixImg('play', '#fff', 4)} Start rush hour</button>`;
+      go.innerHTML = `<button class="btn primary big" data-a="start">${pixImg('play', '#24324a', 4)} Start rush hour</button>`;
       go.querySelector('[data-a=start]')!.addEventListener('click', () => this.tryStart());
     } else if (g.phase === 'run') {
       const sp = g.paused ? 0 : g.speed;
@@ -422,6 +434,7 @@ export class App {
       }));
       go.querySelector('[data-a=stop]')!.addEventListener('click', () => { sfx('click'); g.stopRun(); });
     } else go.innerHTML = '';
+    this.fitBar();
   }
 
   private renderLines() {
@@ -441,7 +454,7 @@ export class App {
       const loop = l.stops.length > 2 && l.stops[0] === l.stops[l.stops.length - 1];
       const n = loop ? l.stops.length - 1 : l.stops.length;
       return `<div class="line-row ${bad ? 'bad' : ''}" title="${bad ? 'Line ' + run!.problem : ''}"><div class="sw" style="background:${LINE_COLORS[l.color % LINE_COLORS.length]}"></div>
-        <div class="nm">${name} · ${n} stops${loop ? ' · loop' : ''}${bad ? `<div style="color:var(--bad);font-size:12px">${run!.problem}</div>` : ''}${l.mode === 'train' && canIC ? `<div><a data-ic="${l.id}" style="font-size:12px;color:var(--blue);cursor:pointer">Upgrade to intercity</a></div>` : ''}</div>
+        <div class="nm">${name} · ${n} stops${loop ? ' · loop' : ''}${bad ? `<div style="color:var(--bad-d);font-size:12px">${run!.problem}</div>` : ''}${l.mode === 'train' && canIC ? `<div><a data-ic="${l.id}" style="font-size:12px;color:var(--link);cursor:pointer">Upgrade to intercity</a></div>` : ''}</div>
         ${g.phase === 'build' && !l.locked ? `<div class="veh"><button data-v="${l.id}" data-d="-1">${pixImg('minus', '#24324a', 2)}</button><span title="${fmtMoney(VEHICLE_COST[l.mode])} each">${l.vehicles}</span><button data-v="${l.id}" data-d="1">${pixImg('plus', '#24324a', 2)}</button><button data-del="${l.id}" title="Delete line">${pixImg('cross', '#b63b33', 2)}</button></div>` : `<div class="veh">${l.vehicles}</div>`}</div>`;
     }).join('') : `<div style="font-size:13px;font-weight:700;color:var(--ink-soft)">Place stops, then use the Lines tool (L) and click them in order.</div>`);
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => g.setVehicles(+(b as HTMLElement).dataset.v!, +(b as HTMLElement).dataset.d!)));
@@ -468,7 +481,7 @@ export class App {
     if (co2 && max !== undefined) {
       const v = g.sim?.co2 ?? 0;
       co2.textContent = `CO₂ ${Math.round(v).toLocaleString('en-US')}/${max.toLocaleString('en-US')} kg`;
-      co2.style.color = v > max ? 'var(--bad)' : '';
+      co2.style.color = v > max ? 'var(--bad-d)' : '';
     }
   }
 
@@ -503,7 +516,7 @@ export class App {
       <ul class="rules">${rules.join('')}</ul>
       <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>
       ${def.hints?.length ? `<p style="font-size:14px;margin-top:14px">${def.hints.map((h) => `• ${h}`).join('<br>')}</p>` : ''}
-      <div class="actions"><button class="btn" data-a="levels">Level select</button>${save.designs[def.id] && (save.designs[def.id].edges.length || save.designs[def.id].stops.length) ? '<button class="btn" data-a="reset">Start over</button>' : ''}<button class="btn primary" data-a="go">Let's build ${pixImg('play', '#fff', 3)}</button></div>`);
+      <div class="actions"><button class="btn" data-a="levels">Level select</button>${save.designs[def.id] && (save.designs[def.id].edges.length || save.designs[def.id].stops.length) ? '<button class="btn" data-a="reset">Start over</button>' : ''}<button class="btn primary" data-a="go">Let's build ${pixImg('play', '#24324a', 3)}</button></div>`);
     this.bindButtons(w);
     w.querySelector('[data-a=go]')!.addEventListener('click', () => this.closeModal(w));
     w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
@@ -581,7 +594,7 @@ export class App {
         ${!r.success && r.failReasons.length > 1 ? `<p style="font-size:14px">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
         ${!r.success ? `<p style="font-size:14px">${failHint(r)}</p>` : ''}
         ${rankUp ? `<p style="text-align:center;font-family:Pix;font-size:20px;color:var(--accent-d)">Promoted to ${rank(starsAfter)}!</p>` : ''}
-        <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn ${r.success ? '' : 'primary'}" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#fff', 3)}</button>` : ''}</div>`);
+        <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn ${r.success ? '' : 'primary'}" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#24324a', 3)}</button>` : ''}</div>`);
       w.dataset.sticky = '1';
       this.bindButtons(w);
       if (r.success) for (let i = 0; i < r.stars; i++) setTimeout(() => sfx('star', { rate: 1 + i * 0.12 }), 200 + i * 260 + 120);
@@ -599,7 +612,7 @@ export class App {
     g.paused = true;
     const w = this.modal(`<div class="kicker">Paused</div><h2>${g.def.name}</h2>
       <div class="menu-buttons" style="margin:20px auto 0">
-        <button class="btn primary" data-a="resume">${pixImg('play', '#fff', 3)} Resume</button>
+        <button class="btn primary" data-a="resume">${pixImg('play', '#24324a', 3)} Resume</button>
         <button class="btn" data-a="restart">Restart level (clear design)</button>
         <button class="btn" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
         <button class="btn" data-a="levels">Level select</button>
@@ -623,7 +636,7 @@ export class App {
       <div class="setting"><label>Fullscreen</label><button class="toggle ${document.fullscreenElement ? 'on' : ''}" data-t="fullscreen"></button></div>
       <div class="setting"><label>Reset all progress</label><button class="btn small bad" data-a="reset">Reset</button></div>
       <p style="font-size:13px">Controls: left-drag draws, click-click draws straight, right-drag erases, Q switches ground/raised, mouse wheel zooms, WASD or middle-drag pans, Space starts.</p>
-      <div class="actions"><button class="btn primary" data-a="done">Done</button></div>`, 'settings');
+      <div class="actions"><button class="btn primary" data-a="done">Done</button></div>`, 'modal settings');
     this.bindButtons(w);
     w.querySelectorAll('input[type=range]').forEach((inp) => inp.addEventListener('input', () => {
       const k = (inp as HTMLInputElement).dataset.k as 'music' | 'sfx';
