@@ -321,7 +321,23 @@ export class Sim {
 
   /** People with no way home at all (checked before the run). */
   unreachable(): Person[] {
-    return this.people.filter((p) => !this.planTrip(p, p.office.door, true));
+    const lost: Person[] = [];
+    this.checkReach(0, Infinity, lost);
+    return lost;
+  }
+
+  private reach = new Map<string, boolean>();
+  /** Pre-start check in slices: plans trips from person `from` until performance.now() passes `deadline`, and returns the next index. Walk fields it builds stay cached for the run. */
+  checkReach(from: number, deadline: number, lost: Person[]): number {
+    let i = from;
+    for (; i < this.people.length && performance.now() < deadline; i++) {
+      const p = this.people[i];
+      // at the start a trip depends only on office, home and car, so plan each pair once
+      const k = `${p.office.id},${p.home.id},${p.hasCar}`;
+      if (!this.reach.has(k)) this.reach.set(k, !!this.planTrip(p, p.office.door, true));
+      if (!this.reach.get(k)) lost.push(p);
+    }
+    return i;
   }
 
   // ---------------------------------------------------------------- stepping

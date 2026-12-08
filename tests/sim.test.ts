@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Plan } from '../src/sim/plan';
 import { Sim } from '../src/sim/sim';
 import { makeWorld, office, house, draw, stop, line } from './helpers';
@@ -78,6 +78,19 @@ describe('sim', () => {
     expect(s.unreachable().length).toBe(0);
     s.runToEnd();
     expect(s.onTime()).toBe(20);
+  });
+  it('the pre-start check plans once per office, home and car, with the same answer', () => {
+    const rows = grass(40, 14).map((r) => r.slice(0, 15) + '~~~~~~~~~~' + r.slice(25));
+    const w = makeWorld(rows);
+    office(w, 2, 4, 30);
+    for (let i = 0; i < 3; i++) house(w, 4 + i * 3, 10, 5);
+    for (let i = 0; i < 3; i++) house(w, 30 + i * 3, 4, 5);
+    const s = new Sim(w, new Plan(), cfg(0.5));
+    const each = s.people.filter((p) => !(s as any).planTrip(p, p.office.door, true)).length;
+    const spy = vi.spyOn(s as any, 'planTrip');
+    expect(s.unreachable().length).toBe(each);
+    expect(each).toBe(15);
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(12);
   });
   it('a closed island is unreachable', () => {
     const rows = grass(40, 14).map((r) => r.slice(0, 15) + '~~~~~~~~~~' + r.slice(25));

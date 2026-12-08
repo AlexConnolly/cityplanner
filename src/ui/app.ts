@@ -7,7 +7,7 @@ import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
 import { fmtTime, fmtMoney } from '../util';
 import { LINE_COLORS } from '../sim/plan';
-import { DEADLINE } from '../sim/sim';
+import { DEADLINE, Person } from '../sim/sim';
 import { STOP_COST, BASE_COST } from '../sim/build';
 import { thumbnail } from './thumb';
 import { nightness } from '../render/renderer';
@@ -509,12 +509,24 @@ export class App {
     void g;
   }
 
-  tryStart() {
+  private checking = false;
+  async tryStart(): Promise<void> {
     const g = this.game!;
-    if (g.phase !== 'build') return;
-    if (g.cost() > g.def.budget) { this.toast('Over budget: remove something first', 'bad'); sfx('invalid'); return; }
+    if (g.phase !== 'build' || this.checking) return;
+    const cost = g.cost();
+    if (cost > g.def.budget) { this.toast('Over budget: remove something first', 'bad'); sfx('invalid'); return; }
     const sim = g.makeSim();
-    const lost = sim.unreachable().length;
+    // the check builds every walk field, so spread it over frames to keep the frame rate up
+    const lostPeople: Person[] = [];
+    this.checking = true;
+    for (let i = 0; i < sim.people.length; ) {
+      i = sim.checkReach(i, performance.now() + 10, lostPeople);
+      if (i < sim.people.length) await new Promise(requestAnimationFrame);
+    }
+    this.checking = false;
+    if (this.game !== g || g.phase !== 'build') return;
+    if (g.cost() !== cost) return this.tryStart();
+    const lost = lostPeople.length;
     const problems = sim.lineProblems();
     if (lost || problems.length) {
       const w = this.modal(`<div class="kicker">Before you start</div><h2>Are you sure?</h2>
