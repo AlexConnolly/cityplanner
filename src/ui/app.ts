@@ -355,7 +355,6 @@ export class App {
     ui.querySelector('[data-a=info]')!.addEventListener('click', () => this.briefing(def));
     this.bindButtons(ui.querySelector('#hud-top') as HTMLElement);
     this.refreshHud();
-    this.refreshClock();
   }
 
   private workerCount(def: LevelDef) {
@@ -365,6 +364,7 @@ export class App {
   refreshHud() {
     const g = this.game;
     if (!g) return;
+    this.refreshClock();
     const def = g.def;
     const cost = g.cost();
     const q = (s: string) => this.ui.querySelector(s) as HTMLElement | null;
