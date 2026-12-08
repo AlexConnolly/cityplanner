@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Plan } from '../src/sim/plan';
-import { roadJoins } from '../src/sim/sim';
+import { roadJoins, farFromWork } from '../src/sim/sim';
 import { LEVELS } from '../src/game/levels';
 import { makeWorld as levelWorld, applySteps, joinShare } from '../src/game/level';
 import { makeWorld, office, house, draw } from './helpers';
@@ -57,9 +57,18 @@ describe('road join points', () => {
   it('every car level with a road tool starts with buildings to join', () => {
     for (const def of LEVELS.filter((l) => joinShare(l) > 0 && !l.prebuilt)) {
       const world = levelWorld(def);
-      const j = roadJoins(world, new Plan(), joinShare(def));
+      const j = roadJoins(world, new Plan(), joinShare(def), farFromWork(world));
       expect(j.some((x) => x.at === null), `level ${def.id}`).toBe(true);
     }
+  });
+
+  it('does not ask for a road to homes a short walk from work (level 9 west street)', () => {
+    const def = LEVELS[8];
+    const world = levelWorld(def);
+    const pinned = roadJoins(world, new Plan(), joinShare(def), farFromWork(world)).map((j) => j.b);
+    expect(pinned.some((b) => b.residents && b.x < 10)).toBe(false);
+    expect(pinned.some((b) => b.residents && b.x > 20)).toBe(true);
+    expect(pinned.some((b) => b.workers)).toBe(true);
   });
 
   it('level 2 reference solution joins more buildings than an empty build', () => {

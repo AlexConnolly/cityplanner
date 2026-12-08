@@ -5,7 +5,7 @@ import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
 import { planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
-import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins } from '../sim/sim';
+import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, farFromWork } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
 export type { RunResult };
@@ -54,6 +54,7 @@ export class Game {
   runs: LineRun[] = [];
   particles: Particle[] = [];
   private joins: { b: Building; at: Pt | null }[] = [];
+  private far?: Set<number>;
   private acc = 0;
   private lastHome = 0;
   private runsDirty = true;
@@ -88,7 +89,8 @@ export class Game {
 
   private updateJoins(celebrate: boolean) {
     const was = new Set(this.joins.filter((j) => j.at).map((j) => j.b.id));
-    this.joins = roadJoins(this.world, this.plan, joinShare(this.def));
+    this.far ??= farFromWork(this.world);
+    this.joins = roadJoins(this.world, this.plan, joinShare(this.def), this.far);
     if (!celebrate) return;
     const fresh = this.joins.filter((j) => j.at && !was.has(j.b.id));
     for (const { b } of fresh) this.particles.push({ x: b.door.x, y: b.door.y, h: 1.4, t: 0, kind: 'join' });
@@ -650,7 +652,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => this.zoneLabels(sc, toPx), (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -662,7 +664,7 @@ export class Game {
     const ppl = this.sim.people;
     if (this.pbuf.length < ppl.length * 6) this.pbuf = new Float32Array(ppl.length * 6 + 600);
     let n = 0;
-    const queuePos = new Map<number, number>();
+    const queuePos = new Map<number, number>(), crowd = new Map<number, number>();
     for (const p of ppl) {
       let x = p.x, y = p.y, h = p.h;
       if (p.state === 'walk') { /* as is */ }
@@ -677,7 +679,11 @@ export class Game {
         x = st.x - Math.sin(st.ang) * side + Math.cos(a) * rr * 0.6;
         y = st.y + Math.cos(st.ang) * side + Math.sin(a) * rr * 0.6;
         h = st.kind === 'station' ? st.h : 0;
-      } else if (p.state === 'parkwait' || (p.state === 'office' && this.sim.t >= p.depart - 0.5)) {
+      } else if (p.state === 'parkwait' || p.state === 'stuck' || (p.state === 'office' && this.sim.t >= p.depart - 0.5)) {
+        // the crowd at the door is capped; the office badge carries the full count
+        const k = crowd.get(p.office.id) ?? 0;
+        crowd.set(p.office.id, k + 1);
+        if (k >= CROWD_MAX) continue;
         x = p.office.door.x + ((p.id % 5) - 2) * 0.12;
         y = p.office.door.y + 0.1 + ((p.id >> 3) % 3) * 0.1;
       } else continue;
@@ -921,6 +927,34 @@ export class Game {
     }
   }
 
+  /** During the run: how many workers are queuing to drive out of each office, and how many have no way home. */
+  private officeLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) {
+    if (!this.sim) return;
+    const queued = new Map<Building, number>(), lost = new Map<Building, number>();
+    for (const p of this.sim.people) {
+      if (p.state === 'parkwait') queued.set(p.office, (queued.get(p.office) ?? 0) + 1);
+      else if (p.state === 'stuck') lost.set(p.office, (lost.get(p.office) ?? 0) + 1);
+    }
+    const dpr = this.r.dpr;
+    sc.font = `900 ${Math.round(12 * dpr)}px Nunito`;
+    sc.textBaseline = 'middle';
+    for (const b of new Set([...queued.keys(), ...lost.keys()])) {
+      const [x, y0] = toPx(b.door.x, b.door.y);
+      let y = y0 - (lost.get(b) && queued.get(b) ? 64 : 43) * dpr;
+      const rows: [string, string][] = [];
+      if (queued.get(b)) rows.push([`${queued.get(b)} waiting to drive out`, '#b63b33']);
+      if (lost.get(b)) rows.push([`${lost.get(b)} have no way home`, '#24324a']);
+      for (const [t, col] of rows) {
+        const w = sc.measureText(t).width + 12 * dpr, h = 18 * dpr;
+        sc.fillStyle = col;
+        sc.beginPath(); sc.roundRect(Math.round(x - w / 2), Math.round(y), w, h, 9 * dpr); sc.fill();
+        sc.fillStyle = '#fff';
+        sc.fillText(t, Math.round(x - w / 2 + 6 * dpr), Math.round(y + h / 2 + dpr));
+        y += h + 3 * dpr;
+      }
+    }
+  }
+
   private zoneLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) {
     if (this.phase !== 'build') return;
     const dpr = this.r.dpr;
@@ -962,6 +996,7 @@ function quant(a: number) {
   return (Math.round((a / (Math.PI * 2)) * n) / n) * Math.PI * 2;
 }
 
+const CROWD_MAX = 12;
 const STATION_HALF_LEN = 1.25;
 const CAR_HALF_LEN = 0.69;
 

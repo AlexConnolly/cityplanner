@@ -923,10 +923,21 @@ export function buildingAccess(plan: Pick<Plan, 'net'>, b: Building): EdgePos | 
   return best;
 }
 
-/** Homes and offices car owners use, each with its road join point (null when no ground road is in reach). */
-export function roadJoins(world: World, plan: Pick<Plan, 'net'>, carShare: number): { b: Building; at: Pt | null }[] {
+/** Homes too far to walk to from any office, and offices too far to walk from some home: their car owners need a road. Times are on bare ground. */
+export function farFromWork(world: World, minutes = 40): Set<number> {
+  const g = new WalkGrid(world, new Plan());
+  const offices = world.buildings.filter((b) => b.workers), homes = world.buildings.filter((b) => b.residents);
+  const times = offices.map((o) => { const f = g.field('o' + o.id, o.door); return homes.map((h) => g.timeFrom(f, h.door)); });
+  const far = new Set<number>();
+  homes.forEach((h, j) => { if (times.every((t) => t[j] > minutes)) far.add(h.id); });
+  offices.forEach((o, i) => { if (homes.some((h, j) => far.has(h.id) && times[i][j] > minutes)) far.add(o.id); });
+  return far;
+}
+
+/** Homes and offices car owners use, each with its road join point (null when no ground road is in reach). only: limit to these building ids. */
+export function roadJoins(world: World, plan: Pick<Plan, 'net'>, carShare: number, only?: Set<number>): { b: Building; at: Pt | null }[] {
   if (carShare <= 0) return [];
-  return world.buildings.filter((b) => b.workers || b.residents).map((b) => {
+  return world.buildings.filter((b) => (b.workers || b.residents) && (!only || only.has(b.id))).map((b) => {
     const a = buildingAccess(plan, b);
     return { b, at: a ? sampleAt(a.e.pts, a.e.cum, a.s) : null };
   });

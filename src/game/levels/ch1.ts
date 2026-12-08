@@ -174,8 +174,8 @@ export const CH1: LevelDef[] = [
     tools: ['road', 'path', 'erase'],
     limits: { tiles: { road: 26 } },
     carShare: 0.5,
-    hints: ['People without a car walk, even along roads.', 'Walkers cross roads and make cars wait.'],
-    newThings: ['Limits: some levels cap how much you can build'],
+    hints: ['The west street is a short walk from the office. Its drivers walk when no road reaches them, so spend the road across the river.', 'Walkers cross roads and make cars wait.'],
+    newThings: ['Limits: some levels cap how much you can build', 'Pins only mark homes too far to walk to'],
     solution: [
       { draw: 'road', pts: [[15.6, 9], [27, 9]] },
       { draw: 'road', pts: [[27, 2.5], [27, 16]] },
