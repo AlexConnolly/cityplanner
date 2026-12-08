@@ -218,7 +218,9 @@ export class Sim {
       {
         const r = p.routes[0];
         if (r) {
-          const c = (r.time / this.carF + 1.5) * 1.2;
+          // a queue for the car park exits shows up as extra minutes before the drive even starts
+          const queue = this.people.reduce((n, q) => n + (q.state === 'parkwait' && q.office === p.office ? 1 : 0), 0);
+          const c = (r.time / this.carF + 1.5 + queue / (2.4 * Math.max(1, this.exits.get(p.office.id)?.length ?? 1))) * 1.2;
           if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
         }
       }
@@ -278,7 +280,7 @@ export class Sim {
       for (const s of stops) {
         if (s.id === sid) continue;
         const w = this.walk.timeFrom(fs, s) / this.walkF;
-        if (w > 8) continue;
+        if (w > 12) continue;
         const nd = d + w + 1;
         if (nd < (dist.get(s.id) ?? Infinity)) { dist.set(s.id, nd); prev.set(s.id, { from: sid, line: -1 }); heap.push(s.id, nd); }
       }

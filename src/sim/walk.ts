@@ -52,6 +52,16 @@ export class WalkGrid {
     for (const e of edges) {
       if (e.kind === 'path') this.stamp(e, (i) => !(e.tunnel && e.tunnel[i]), Math.max(HW.path, 0.3), () => 1.6, true);
     }
+    // stations have platforms on both sides and a footbridge, so people can reach them from either side of the track
+    for (const s of plan.stops.values()) {
+      if (s.kind !== 'station' || s.h > 0.3) continue;
+      const r = 1;
+      for (let cy = Math.floor((s.y - r) / CELL); cy <= Math.floor((s.y + r) / CELL); cy++) for (let cx = Math.floor((s.x - r) / CELL); cx <= Math.floor((s.x + r) / CELL); cx++) {
+        if (cx < 0 || cy < 0 || cx >= gw || cy >= gh) continue;
+        const x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL;
+        if (Math.hypot(x - s.x, y - s.y) <= r && !world.buildingAt(x, y) && world.tile(x, y) !== T.Water) this.speed[cy * gw + cx] = Math.max(this.speed[cy * gw + cx], 1);
+      }
+    }
   }
 
   private stamp(e: NetEdge, use: (i: number, h: number) => boolean, r: number, val: (old: number) => number, setH: boolean) {

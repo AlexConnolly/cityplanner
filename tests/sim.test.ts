@@ -13,6 +13,16 @@ function townWorld() {
 const cfg = (carShare: number) => ({ carShare, weather: 'clear' as const, seed: 3, departSpread: 10 });
 
 describe('sim', () => {
+  it('people reach a ground station from either side of the track', () => {
+    const w = makeWorld(grass(30, 14));
+    const plan = new Plan();
+    draw(w, plan, 'rail', [[1, 7], [29, 7]]);
+    const st = stop(w, plan, 'station', 15, 7);
+    const s = new Sim(w, plan, cfg(0));
+    const f = s.walk.field('s' + st.id, st);
+    expect(s.walk.timeFrom(f, { x: 15, y: 5 })).toBeLessThan(8);
+    expect(s.walk.timeFrom(f, { x: 15, y: 9 })).toBeLessThan(8);
+  });
   it('workers walking 47 tiles are late', () => {
     const w = townWorld();
     const s = new Sim(w, new Plan(), cfg(1));

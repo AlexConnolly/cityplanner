@@ -263,7 +263,7 @@ export const CH2: LevelDef[] = [
       { stop: 'bus', at: [42, 13] },
       { stop: 'bus', at: [30, 21.5] },
       { line: 'bus', stops: [[5.6, 6.6], [5.6, 14.6], [30, 4.5], [42, 13]], vehicles: 4 },
-      { line: 'bus', stops: [[9, 22], [30, 21.5], [42, 13]], vehicles: 4 },
+      { line: 'bus', stops: [[5.6, 14.6], [9, 22], [30, 21.5], [42, 13]], vehicles: 4 },
     ],
   },
 ];
