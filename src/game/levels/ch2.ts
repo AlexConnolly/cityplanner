@@ -10,7 +10,7 @@ const L15 = (() => { const m = new MapB(46, 20, 15).rect(2, 5, 12, 15, '#').line
 const L16 = new MapB(42, 18, 16).line([[22, -1], [23, 9], [21.5, 19]], 2.2, '~').blob(16, 15, 3, 1.6, 'f').blob(36, 15, 4, 1.6, ',').rows();
 const L17 = new MapB(50, 18, 17).line([[24, -1], [25, 9], [23.5, 19]], 2.6, '~').blob(14, 3, 4, 1.5, 'f').blob(36, 15, 4, 1.6, 'f').rows();
 const L18 = new MapB(46, 16, 18).line([[20, -1], [21, 8], [19.5, 17]], 2.2, '~').blob(10, 14, 4, 1.4, 'f').blob(27, 2, 3.5, 1.3, 'f').rows();
-const L19 = new MapB(44, 20, 19).line([[0, 10], [14, 11], [22, 9], [30, 10.5], [44, 10]], 2.4, '~').blob(36, 3, 3, 1.4, 'f').rows();
+const L19 = new MapB(44, 20, 19).line([[0, 1], [44, 1.5]], 2.2, '~').blob(36, 16, 3, 1.4, 'f').rows();
 const L20 = (() => {
   const m = new MapB(48, 26, 20).line([[21, -1], [22, 12], [20, 27]], 2.6, '~').blob(33, 13, 3.5, 2.6, '~');
   m.blob(10, 23, 5, 2, 'f').blob(40, 3, 4, 1.6, 'f').blob(30, 23, 3, 1.5, ',');
@@ -216,32 +216,26 @@ export const CH2: LevelDef[] = [
   },
   {
     id: 19, chapter: 2, name: 'Concert Night',
-    blurb: 'An ordinary evening, until the matinee at the stadium ends at 5:20 and a hundred and sixty fans want to get home by 6:30.',
+    blurb: 'The show at the arena starts at 6:00. Seventy-five fans drive in from the suburbs while everyone else drives home. Where the two meet, somebody waits.',
     map: L19,
-    buildings: [['office', 3, 3, 2, 2, 80], ['tower', 6, 13, 3, 3, 0], ...street('house', 30, 5.9, 5, 2.2, 6), ...street('terrace', 28, 16.9, 4, 3, 12, 2, 1)],
-    events: [{ at: 20, office: 1, workers: 160 }],
-    budget: 150000, star2: 135000, star3: 122000,
-    tools: ['road', 'highway', 'bus', 'line', 'erase'],
+    buildings: [['office', 2, 5, 2, 2, 85], ['office', 2, 9.4, 2, 2, 85], ['arena', 16, 13, 4, 3, 0], ...street('house', 26, 8.2, 6, 2.6, 10, 1, 1, 'bottom')],
+    fans: 75,
+    budget: 70000, star2: 62000, star3: 57000,
+    tools: ['road', 'highway', 'erase'],
     features: ['raised'],
-    carShare: 0.4,
-    hints: ['Plan for the crowd: they all leave within a few minutes.', 'Walking is slow. Put stops right beside the doors.'],
-    newThings: ['Events: a late crowd leaves all at once'],
+    carShare: 1,
+    departSpread: 15,
+    hints: ['Fans who turn across the commuters make them wait at the junction.', 'Give the fans their own way to the arena.'],
+    newThings: ['Concert: fans drive from home to the arena. The show starts at 6:00 PM'],
     solution: [
-      { draw: 'road', pts: [[2, 5.9], [42, 5.9]] },
-      { draw: 'road', pts: [[5, 16.9], [42, 16.9]] },
-      { draw: 'road', pts: [[24, 5.9], [24, 16.9]] },
-      { stop: 'bus', at: [5.5, 5.9] },
-      { stop: 'bus', at: [8, 16.9] },
-      { stop: 'bus', at: [33, 16.9] },
-      { stop: 'bus', at: [33, 5.9] },
-      { line: 'bus', stops: [[8, 16.9], [33, 16.9], [33, 5.9]], vehicles: 8 },
-      { line: 'bus', stops: [[5.5, 5.9], [33, 5.9], [33, 16.9]], vehicles: 2 },
+      { draw: 'road', pts: [[3, 8.2], [43.5, 8.2]] },
+      { draw: 'road', pts: [[43.5, 10.9], [21, 10.9], [21, 12.6]] },
     ],
     traps: [[
-      { draw: 'road', pts: [[2, 5.9], [42, 5.9]] },
-      { draw: 'road', pts: [[5, 16.9], [42, 16.9]] },
-      { draw: 'road', pts: [[24, 5.9], [24, 16.9]] },
+      { draw: 'road', pts: [[3, 8.2], [43.5, 8.2]] },
+      { draw: 'road', pts: [[18, 8.2], [18, 12.6]] },
     ]],
+    trapWhy: ['jam'],
   },
   {
     id: 20, chapter: 2, name: 'Suburbia',
