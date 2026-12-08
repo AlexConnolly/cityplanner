@@ -5,7 +5,7 @@ import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
 import { planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
-import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, farFromWork } from '../sim/sim';
+import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
 export type { RunResult };
@@ -54,7 +54,9 @@ export class Game {
   runs: LineRun[] = [];
   particles: Particle[] = [];
   private joins: { b: Building; at: Pt | null }[] = [];
-  private far?: Set<number>;
+  /** Per building: how many of its people drive and how many walk or ride. */
+  private split?: Map<number, { drive: number; walk: number }>;
+  private commutes?: Commute[];
   private acc = 0;
   private lastHome = 0;
   private runsDirty = true;
@@ -82,15 +84,49 @@ export class Game {
     this.updateJoins(false);
   }
 
-  /** Buildings car owners need on a road: joined count and total, or null when no worker owns a car. */
+  /** Buildings with drivers: how many are on a road, of how many. Null when nobody needs a road. */
   joinStats() {
     return this.joins.length ? { n: this.joins.filter((j) => j.at).length, m: this.joins.length } : null;
   }
 
+  /** How many people drive and how many walk or ride, over the whole level. */
+  commuteSplit() {
+    let drive = 0, walk = 0;
+    for (const c of this.commuteList()) c.drives ? drive++ : walk++;
+    return { drive, walk };
+  }
+
+  /** Why Start is off, or null when the run can start. */
+  startBlock() {
+    const m = this.joins.filter((j) => !j.at).length;
+    return m ? `${m} ${m === 1 ? 'building still needs' : 'buildings still need'} a road` : null;
+  }
+
+  private commuteList() {
+    return (this.commutes ??= commuters(this.world, simConfig(this.def)));
+  }
+
+  private splitOf(id: number) {
+    if (!this.split) {
+      this.split = new Map();
+      for (const c of this.commuteList()) {
+        for (const b of [c.home, c.office]) {
+          const s = this.split.get(b.id) ?? { drive: 0, walk: 0 };
+          c.drives ? s.drive++ : s.walk++;
+          this.split.set(b.id, s);
+        }
+      }
+    }
+    return this.split.get(id) ?? { drive: 0, walk: 0 };
+  }
+
   private updateJoins(celebrate: boolean) {
     const was = new Set(this.joins.filter((j) => j.at).map((j) => j.b.id));
-    this.far ??= farFromWork(this.world);
-    this.joins = roadJoins(this.world, this.plan, joinShare(this.def), this.far);
+    if (joinShare(this.def) > 0) {
+      const cut = roadCut(this.world, this.plan, this.commuteList());
+      this.joins = roadJoins(this.world, this.plan, new Map(this.world.buildings.map((b) => [b.id, this.splitOf(b.id).drive])))
+        .map((j) => (cut.has(j.b.id) ? { b: j.b, at: null } : j));
+    } else this.joins = [];
     if (!celebrate) return;
     const fresh = this.joins.filter((j) => j.at && !was.has(j.b.id));
     for (const { b } of fresh) this.particles.push({ x: b.door.x, y: b.door.y, h: 1.4, t: 0, kind: 'join' });
@@ -497,9 +533,12 @@ export class Game {
         const r = canPlaceStop(this.world, this.plan, this.rules, k, this.mouse.wx, this.mouse.wy);
         this.hooks.tip(this.mouse.x, this.mouse.y, r.ok ? `<span class="cost">$${STOP_COST[k].toLocaleString()}</span>` : r.reason!, !r.ok);
       } else if (b && (b.workers || b.residents)) {
-        const acc = buildingAccess(this.plan, b);
-        const label = b.workers ? `${b.workers} workers` : `${b.residents} residents`;
-        this.hooks.tip(this.mouse.x, this.mouse.y, `${label}${acc ? ' · road access' : ''}`);
+        const acc = buildingAccess(this.plan, b), s = this.splitOf(b.id);
+        const kind = b.workers ? (b.kind === 'tower' ? 'Tower' : 'Office') : b.kind === 'house' ? 'House' : b.kind === 'terrace' ? 'Terrace' : 'Apartments';
+        const joined = this.joins.find((j) => j.b === b)?.at;
+        const road = !s.drive ? '' : joined ? ' · on a road' : acc ? ` · <span class="bad">road does not reach their ${b.workers ? 'homes' : 'work'}</span>` : ' · <span class="bad">needs a road</span>';
+        const rows = [s.drive ? `${s.drive} drive${road}` : '', s.walk ? `${s.walk} walk or ride` : ''].filter(Boolean).join('<br>');
+        this.hooks.tip(this.mouse.x, this.mouse.y, `<b>${kind} · ${s.drive + s.walk} people</b><div class="sub">${rows}</div>`);
       } else this.hooks.tip(0, 0, null);
     }
   }
@@ -652,7 +691,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -955,6 +994,41 @@ export class Game {
     }
   }
 
+  /** While building: driver counts on the road pins, and a walker chip on homes where nobody drives. */
+  private joinLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
+    if (this.phase !== 'build' || !this.joins.length) return;
+    const dpr = this.r.dpr, P = this.r.P;
+    const s = (toPx(1, 0)[0] - toPx(0, 0)[0]) / (toScreen(P, 1, 0, 0)[0] - toScreen(P, 0, 0, 0)[0]);
+    const bob = Math.round(Math.sin(this.time * 4) * 1.5);
+    sc.textBaseline = 'middle';
+    sc.textAlign = 'center';
+    sc.font = `900 ${Math.round(11 * dpr)}px Nunito`;
+    for (const { b, at } of this.joins) {
+      if (at) continue;
+      const [x, y] = toPx(b.door.x, b.door.y, 1.1);
+      const cx = Math.round(x + 6 * s + 2 * dpr), cy = Math.round(y + (bob - 12) * s);
+      const t = String(this.splitOf(b.id).drive), w = Math.max(18 * dpr, sc.measureText(t).width + 8 * dpr), h = 18 * dpr;
+      sc.fillStyle = '#fdf7ec'; sc.strokeStyle = '#24324a'; sc.lineWidth = 2 * dpr;
+      sc.beginPath(); sc.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); sc.fill(); sc.stroke();
+      sc.fillStyle = '#24324a';
+      sc.fillText(t, cx, cy + dpr);
+    }
+    sc.textAlign = 'left';
+    for (const b of this.world.buildings) {
+      if (!b.residents) continue;
+      const sp = this.splitOf(b.id);
+      if (sp.drive || !sp.walk) continue;
+      const [x, y] = toPx(b.door.x, b.door.y, 0.9);
+      const t = String(sp.walk), u = Math.max(1, Math.round(1.5 * dpr));
+      const w = sc.measureText(t).width + 4 * u + 12 * dpr, h = 18 * dpr, x0 = Math.round(x - w / 2), y0 = Math.round(y - h);
+      sc.fillStyle = 'rgba(253,247,236,0.92)'; sc.strokeStyle = '#1f7a5c'; sc.lineWidth = 1.5 * dpr;
+      sc.beginPath(); sc.roundRect(x0, y0, w, h, h / 2); sc.fill(); sc.stroke();
+      sc.fillStyle = '#1f7a5c';
+      PERSON.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') sc.fillRect(x0 + 5 * dpr + i * u, Math.round(y0 + h / 2 - 3.5 * u) + j * u, u, u); }));
+      sc.fillText(t, x0 + 7 * dpr + 4 * u, y0 + h / 2 + dpr);
+    }
+  }
+
   private zoneLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) {
     if (this.phase !== 'build') return;
     const dpr = this.r.dpr;
@@ -1028,6 +1102,7 @@ const PIN = [
   '.....kk.....',
 ];
 const PIN_COL = { k: '#24324a', o: '#f28c38' };
+const PERSON = ['.##.', '.##.', '####', '####', '.##.', '.#.#', '.#.#'];
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };
 

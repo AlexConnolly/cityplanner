@@ -66,12 +66,12 @@ export const CH4: LevelDef[] = [
   },
   {
     id: 32, chapter: 4, name: 'Bridge or Boat',
-    blurb: 'A wide estuary. A bridge would carry cars, but bridges over water cost three times as much. Ferries are cheap, if a little slow.',
+    blurb: 'A wide estuary, and nobody here drives. A bridge would carry walkers, but bridges over water cost three times as much. Ferries are cheap, if a little slow.',
     map: L32,
     buildings: [['office', 11, 8, 2, 2, 160], ...street('house', 35, 7, 5, 2.4, 8), ...street('house', 35, 13, 5, 2.4, 8)],
     budget: 60000, star2: 45000, star3: 39000,
     tools: ['road', 'path', 'pier', 'line', 'erase'],
-    carShare: 0.5,
+    carShare: 0,
     hints: ['Roads over water become bridges automatically.', 'Count the cost: piers and boats against a long bridge.'],
     solution: [
       { stop: 'pier', at: [16.5, 9.5] },
@@ -142,7 +142,7 @@ export const CH4: LevelDef[] = [
     limits: { vehicles: 3 },
     budget: 150000, star2: 125000, star3: 113000,
     tools: ['road', 'path', 'pier', 'line', 'erase'],
-    carShare: 0.8,
+    carShare: 0.8, carChoice: true,
     hints: ['Ferries can sail where bridges cannot.', 'Only two boats are allowed. Drivers can take the long way round.'],
     solution: [
       { draw: 'road', pts: [[7.6, 16.5], [7.6, 3]] },
@@ -185,7 +185,7 @@ export const CH4: LevelDef[] = [
     buildings: [['office', 11, 3.6, 2, 2, 200], ...street('house', 38, 14, 4, 2.4, 12), ...street('house', 38, 19, 4, 2.4, 13)],
     budget: 130000, star2: 105000, star3: 92000,
     tools: ['road', 'bus', 'path', 'pier', 'line', 'erase'],
-    carShare: 0.4,
+    carShare: 0,
     hints: ['People change from the ferry to a bus if the stops are close together.', 'Rain slows cars and walkers. Boats do not mind.'],
     solution: [
       { stop: 'pier', at: [15.5, 5.5] },
@@ -215,7 +215,7 @@ export const CH4: LevelDef[] = [
     prebuilt: [{ draw: 'road', pts: [[3, 10.5], [45, 10.5]] }],
     budget: 45000, star2: 33000, star3: 28000,
     tools: ['road', 'path', 'pier', 'line', 'erase'],
-    carShare: 0.6,
+    carShare: 0.6, carChoice: true,
     hints: ['The road and bridge are already built. Plan for the hour when the bridge is up.'],
     newThings: ['Some roads are already built'],
     solution: [
@@ -254,7 +254,7 @@ export const CH4: LevelDef[] = [
       ['office', 4, 8, 2, 2, 180], ['office', 4, 13, 2, 2, 160],
       ...street('apartment', 45.5, 8.5, 2, 3, 28, 2, 1.5), ...street('house', 30, 25, 6, 2.4, 12), ...street('apartment', 14, 25, 3, 3, 14, 2, 1.5),
     ],
-    budget: 220000, star2: 175000, star3: 153000,
+    budget: 220000, star2: 178000, star3: 157000,
     tools: ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'line', 'erase'],
     features: ['raised'],
     carShare: 0.5,
@@ -265,6 +265,7 @@ export const CH4: LevelDef[] = [
       { draw: 'road', pts: [[7, 19], [26, 19]] },
       { draw: 'road', pts: [[26, 19], [26, 25]] },
       { draw: 'road', pts: [[12.5, 25], [44, 25]] },
+      { draw: 'road', pts: [[51.4, 11.5], [51.4, 8.5], [44.6, 8.5]] },
       { stop: 'bus', at: [7, 12.5] },
       { stop: 'bus', at: [47, 11.5] },
       { line: 'bus', stops: [[7, 12.5], [47, 11.5]], vehicles: 3 },

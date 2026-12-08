@@ -57,6 +57,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .btn.primary { background: var(--accent); color: var(--ink); box-shadow: 0 4px 0 var(--accent-d), 0 6px 14px rgba(0, 0, 0, 0.2); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35); }
 .btn.primary:hover { box-shadow: 0 6px 0 var(--accent-d), 0 10px 18px rgba(0, 0, 0, 0.22); }
 .btn.primary:active { box-shadow: 0 1px 0 var(--accent-d); }
+.btn.primary.off, .btn.primary.off:hover { background: #e6dccb; color: rgba(36, 50, 74, 0.42); box-shadow: 0 4px 0 #c9b494; text-shadow: none; cursor: not-allowed; }
+.go-block { align-self: center; padding: 3px 10px; border-radius: 10px; background: var(--paper, #fdf7ec); border: 2px solid #b63b33; color: #b63b33; font-weight: 900; font-size: 14px; }
 .btn.good { background: var(--good); color: #fff; box-shadow: 0 4px 0 var(--good-d), 0 6px 14px rgba(0, 0, 0, 0.2); }
 .btn.good:hover { box-shadow: 0 6px 0 var(--good-d), 0 10px 18px rgba(0, 0, 0, 0.22); }
 .btn.good:active { box-shadow: 0 1px 0 var(--good-d); }
@@ -141,6 +143,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 #tip.bad { background: var(--bad-d); }
 #tip .cost { font-family: 'Nunito'; font-weight: 900; font-size: 16px; }
 #tip .sub { font-weight: 700; font-size: 13px; opacity: 0.85; }
+#tip .sub .bad { color: #ffb08a; font-weight: 900; }
 
 /* toasts */
 #toasts { position: fixed; top: 120px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }

@@ -14,6 +14,8 @@ export type Weather = 'clear' | 'rain' | 'snow' | 'fog';
 
 export interface SimConfig {
   carShare: number;
+  /** Drivers may leave the car for a quicker walk or ride. Off: drivers always drive when a road route exists. */
+  carChoice?: boolean;
   weather: Weather;
   seed: number;
   departSpread: number; // minutes over which offices empty
@@ -46,7 +48,7 @@ export interface Person {
   id: number;
   office: Building;
   home: Building;
-  hasCar: boolean;
+  drives: boolean;
   depart: number;
   state: PState;
   legs: Leg[];
@@ -136,7 +138,7 @@ export class Sim {
     this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
     for (const b of world.buildings) {
       this.access.set(b.id, this.findAccess(b));
-      if (b.workers > 0) this.exits.set(b.id, buildingAccesses(plan, b));
+      if (b.workers > 0 || cfg.events?.some((e) => world.buildings[e.office] === b)) this.exits.set(b.id, buildingAccesses(plan, b));
     }
     this.setupLines();
     this.spawnPeople();
@@ -149,35 +151,16 @@ export class Sim {
   }
 
   private spawnPeople() {
-    const offices = this.world.buildings.filter((b) => b.workers > 0);
-    const homes = this.world.buildings.filter((b) => b.residents > 0);
-    const slots: Building[] = [];
-    for (const h of homes) for (let i = 0; i < h.residents; i++) slots.push(h);
-    // deterministic shuffle of home slots
-    for (let i = slots.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rnd() * (i + 1));
-      [slots[i], slots[j]] = [slots[j], slots[i]];
-    }
-    let si = 0, id = 0;
-    for (const o of offices) {
-      for (let k = 0; k < o.workers; k++) {
-        const home = slots[si++ % Math.max(1, slots.length)];
-        if (!home) break;
-        this.people.push(this.newPerson(id++, o, home, (k / o.workers) * this.cfg.departSpread + this.rnd() * 1.5));
-      }
-    }
-    for (const ev of this.cfg.events ?? []) {
-      const o = this.world.buildings[ev.office];
-      for (let k = 0; k < ev.workers; k++) {
-        const home = slots[si++ % Math.max(1, slots.length)];
-        this.people.push(this.newPerson(id++, o, home, ev.at + (k / ev.workers) * 6));
-      }
+    let id = 0;
+    for (const c of commuters(this.world, this.cfg)) {
+      const depart = c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
+      this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart));
     }
   }
 
-  private newPerson(id: number, office: Building, home: Building, depart: number): Person {
+  private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number): Person {
     return {
-      id, office, home, hasCar: this.rnd() < this.cfg.carShare, depart, state: 'office', legs: [], leg: 0,
+      id, office, home, drives, depart, state: 'office', legs: [], leg: 0,
       x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
       waitSince: 0, veh: null, arrived: -1, mode: null, color: Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0,
     };
@@ -218,7 +201,7 @@ export class Sim {
     let best: { legs: Leg[]; mode: Person['mode']; cost: number } | null = null;
     if (isFinite(walkT)) best = { legs: [{ k: 'walk', to: p.home.door, key: homeKey }], mode: 'walk', cost: walkCost };
     // car
-    if (p.hasCar && isOffice) {
+    if (p.drives && isOffice) {
       p.routes = this.carRoutes(p);
       {
         const r = p.routes[0];
@@ -226,6 +209,7 @@ export class Sim {
           // a queue for the car park exits shows up as extra minutes before the drive even starts
           const queue = this.people.reduce((n, q) => n + (q.state === 'parkwait' && q.office === p.office ? 1 : 0), 0);
           const c = (r.time / this.carF + 1.5 + queue / (2.4 * Math.max(1, this.exits.get(p.office.id)?.length ?? 1))) * 1.2;
+          if (!this.cfg.carChoice) return { legs: [{ k: 'drive' }], mode: 'car' };
           if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
         }
       }
@@ -338,7 +322,7 @@ export class Sim {
     for (; i < this.people.length && performance.now() < deadline; i++) {
       const p = this.people[i];
       // at the start a trip depends only on office, home and car, so plan each pair once
-      const k = `${p.office.id},${p.home.id},${p.hasCar}`;
+      const k = `${p.office.id},${p.home.id},${p.drives}`;
       if (!this.reach.has(k)) this.reach.set(k, !!this.planTrip(p, p.office.door, true));
       if (!this.reach.get(k)) lost.push(p);
     }
@@ -923,28 +907,73 @@ export function buildingAccess(plan: Pick<Plan, 'net'>, b: Building): EdgePos | 
   return best;
 }
 
-/** Homes too far to walk to from any office, and offices too far to walk from some home: their car owners need a road. Times are on bare ground. */
-export function farFromWork(world: World, minutes = 40): Set<number> {
-  const g = new WalkGrid(world, new Plan());
-  const offices = world.buildings.filter((b) => b.workers), homes = world.buildings.filter((b) => b.residents);
-  const times = offices.map((o) => { const f = g.field('o' + o.id, o.door); return homes.map((h) => g.timeFrom(f, h.door)); });
-  const far = new Set<number>();
-  homes.forEach((h, j) => { if (times.every((t) => t[j] > minutes)) far.add(h.id); });
-  offices.forEach((o, i) => { if (homes.some((h, j) => far.has(h.id) && times[i][j] > minutes)) far.add(o.id); });
-  return far;
+export interface Commute { office: Building; home: Building; drives: boolean; k: number; ev?: { at: number; workers: number } }
+
+/** Who works where, and who drives: carShare of each home's people, spread evenly. Nobody drives to or from a no-car zone. */
+export function commuters(world: World, cfg: Pick<SimConfig, 'carShare' | 'seed' | 'events'>): Commute[] {
+  const rnd = rng(cfg.seed);
+  const slots: Building[] = [];
+  for (const h of world.buildings) for (let i = 0; i < h.residents; i++) slots.push(h);
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [slots[i], slots[j]] = [slots[j], slots[i]];
+  }
+  const out: Commute[] = [];
+  let si = 0;
+  if (slots.length) {
+    for (const o of world.buildings) for (let k = 0; k < o.workers; k++) out.push({ office: o, home: slots[si++ % slots.length], drives: false, k });
+    for (const ev of cfg.events ?? []) for (let k = 0; k < ev.workers; k++) out.push({ office: world.buildings[ev.office], home: slots[si++ % slots.length], drives: false, k, ev });
+  }
+  const noCar = (b: Building) => world.zones.some((z) => z.rule === 'noCars' && b.door.x >= z.x0 && b.door.x < z.x1 && b.door.y >= z.y0 && b.door.y < z.y1);
+  let acc = 0.5;
+  for (const c of [...out].sort((a, b) => a.home.id - b.home.id)) {
+    if (noCar(c.home) || noCar(c.office)) continue;
+    c.drives = Math.floor(acc + cfg.carShare) > Math.floor(acc);
+    acc += cfg.carShare;
+  }
+  return out;
 }
 
-/** Homes and offices car owners use, each with its road join point (null when no ground road is in reach). only: limit to these building ids. */
-export function roadJoins(world: World, plan: Pick<Plan, 'net'>, carShare: number, only?: Set<number>): { b: Building; at: Pt | null }[] {
-  if (carShare <= 0) return [];
-  return world.buildings.filter((b) => (b.workers || b.residents) && (!only || only.has(b.id))).map((b) => {
+/** Drivers per building id, counting both ends of each drive. */
+export function driverCounts(cs: Commute[]): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const c of cs) if (c.drives) for (const b of [c.home, c.office]) m.set(b.id, (m.get(b.id) ?? 0) + 1);
+  return m;
+}
+
+/** Buildings whose drivers have a road at both doors, but roads that never meet. */
+export function roadCut(world: World, plan: Pick<Plan, 'net'>, cs: Commute[]): Set<number> {
+  const up = new Map<number, number>();
+  const find = (n: number): number => { while (up.has(n)) n = up.get(n)!; return n; };
+  for (const e of plan.net.edges.values()) {
+    if (e.kind !== 'road' && e.kind !== 'highway') continue;
+    const a = find(e.a), b = find(e.b);
+    if (a !== b) up.set(a, b);
+  }
+  const comp = new Map<number, Set<number>>();
+  const at = (b: Building) => {
+    if (!comp.has(b.id)) comp.set(b.id, new Set(buildingAccesses(plan, b).map((a) => find(a.e.a))));
+    return comp.get(b.id)!;
+  };
+  const cut = new Set<number>();
+  for (const c of cs) {
+    if (!c.drives) continue;
+    const h = at(c.home), o = at(c.office);
+    if (h.size && o.size && ![...h].some((k) => o.has(k))) { cut.add(c.home.id); cut.add(c.office.id); }
+  }
+  return cut;
+}
+
+/** Buildings with drivers, each with its road join point (null when no ground road is in reach). */
+export function roadJoins(world: World, plan: Pick<Plan, 'net'>, drivers: Map<number, number>): { b: Building; at: Pt | null }[] {
+  return world.buildings.filter((b) => drivers.get(b.id)).map((b) => {
     const a = buildingAccess(plan, b);
     return { b, at: a ? sampleAt(a.e.pts, a.e.cum, a.s) : null };
   });
 }
 
 /** Every road edge within reach of a building (nearest point on each), closest first. */
-export function buildingAccesses(plan: Plan, b: Building): EdgePos[] {
+export function buildingAccesses(plan: Pick<Plan, 'net'>, b: Building): EdgePos[] {
   const out: { a: EdgePos; d: number }[] = [];
   for (const e of plan.net.edges.values()) {
     if (e.kind !== 'road') continue;

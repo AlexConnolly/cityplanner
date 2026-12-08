@@ -40,6 +40,8 @@ export interface LevelDef {
   features?: Feature[];
   limits?: { stops?: number; lines?: number; vehicles?: number; tiles?: Partial<Record<LineKind, number>> };
   carShare: number;
+  /** Drivers leave the car for a quicker walk or ride (eco levels). */
+  carChoice?: boolean;
   weather?: Weather;
   departSpread?: number;
   zones?: Zone[];
@@ -79,7 +81,7 @@ export function joinShare(def: LevelDef) {
 }
 
 export function simConfig(def: LevelDef, seed = 1): SimConfig {
-  return { carShare: def.carShare, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events };
+  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events };
 }
 
 export const VEHICLE_COST: Record<LineMode, number> = { bus: 4000, train: 15000, intercity: 30000, ferry: 8000, air: 35000 };

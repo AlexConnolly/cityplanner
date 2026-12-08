@@ -1,6 +1,6 @@
 # Play a level's reference solution with real mouse and keyboard input, then run it and report the result.
 # python tools/autoplay.py <level> [<level> ...]   (dev server on :5199; screenshots go to shots/auto-<level>-*.png)
-# RETRY=1 first builds the level's trap (TRAP=<index>, default 0), which must fail, then edits the design with Undo and builds the solution.
+# RETRY=1 first builds the level's trap (TRAP=<index>, default 0), which must fail or be refused at Start, then edits the design with Undo and builds the solution.
 import sys, json, asyncio
 from playwright.async_api import async_playwright
 
@@ -71,7 +71,10 @@ async def play(b, lvl):
         await pg.evaluate("(() => { const g = app.game, w = g.world; g.camTarget = { ...g.camTarget, x: w.W / 2, y: w.H / 2 }; })()")
         await pg.wait_for_timeout(800)
         await pg.screenshot(path=f"shots/auto-{lvl}{tag}-built.png")
+        block = await pg.evaluate("app.game.startBlock()")
         await pg.click("[data-a=start]"); await pg.wait_for_timeout(600)
+        if block:
+            return {"built": built, "blocked": block, "stillBuilding": await pg.evaluate("app.game.phase === 'build'")}
         warn = await pg.evaluate("document.querySelector('.modal h2')?.textContent || null")
         if warn:
             await pg.screenshot(path=f"shots/auto-{lvl}{tag}-warn.png")
@@ -90,7 +93,8 @@ async def play(b, lvl):
         base = await pg.evaluate("app.game.cost()")
         await build(d["traps"][TRAP] if len(d["traps"]) > TRAP else [])
         out["trap"] = await run("-trap")
-        await pg.click(".modal [data-a=edit]"); await pg.wait_for_timeout(500)
+        if "blocked" not in out["trap"]:
+            await pg.click(".modal [data-a=edit]"); await pg.wait_for_timeout(500)
         for _ in range(80):
             if await pg.evaluate("app.game.cost()") <= base: break
             await pg.click("[data-a=undo]"); await pg.wait_for_timeout(60)

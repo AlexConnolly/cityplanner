@@ -372,7 +372,7 @@ export class App {
     const join = q('.level-chip .lv-join'), js = g.joinStats();
     if (join) {
       join.classList.toggle('hidden', !js);
-      if (js) join.innerHTML = `<span class="pin">${pixImg('car', '#24324a', 2)}</span><span><b>${js.n}/${js.m}</b> buildings on a road</span>`;
+      if (js) join.innerHTML = `<span class="pin">${pixImg('car', '#24324a', 2)}</span><span><b>${js.n}/${js.m}</b> on a road</span>`;
     }
     const extra = q('.budget .extra');
     if (extra) {
@@ -421,7 +421,8 @@ export class App {
     const go = this.ui.querySelector('#go') as HTMLElement;
     if (!go) return;
     if (g.phase === 'build') {
-      go.innerHTML = `<button class="btn primary big" data-a="start">${pixImg('play', '#24324a', 4)} Start rush hour</button>`;
+      const block = g.startBlock();
+      go.innerHTML = `${block ? `<div class="go-block">${block}</div>` : ''}<button class="btn primary big ${block ? 'off' : ''}" data-a="start">${pixImg('play', block ? 'rgba(36,50,74,.42)' : '#24324a', 4)} Start rush hour</button>`;
       go.querySelector('[data-a=start]')!.addEventListener('click', () => this.tryStart());
     } else if (g.phase === 'run') {
       const sp = g.paused ? 0 : g.speed;
@@ -497,7 +498,9 @@ export class App {
     const rules: string[] = [];
     const ic = (name: string, col = '#24324a') => `<span class="ico">${pixImg(name, col, 3)}</span>`;
     rules.push(`<li>${ic('person')} ${this.workerCount(def)} workers leave work from 5:00 PM</li>`);
-    rules.push(`<li>${ic('car')} ${def.carShare >= 1 ? 'Everyone owns a car' : def.carShare <= 0 ? 'Nobody owns a car' : `${Math.round(def.carShare * 100)}% of workers own a car`}</li>`);
+    const split = g.commuteSplit();
+    if (split.drive) rules.push(`<li>${ic('car', '#d36d1c')} <span><b>${split.drive} drive.</b> ${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road at the door.' : ''}</span></li>`);
+    if (split.walk) rules.push(`<li>${ic('person', '#1f7a5c')} <span><b>${split.walk} walk or ride.</b> On foot, or by bus, train or boat when it is quicker.</span></li>`);
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
     if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit, trains and boats do not.</li>`);
@@ -538,6 +541,8 @@ export class App {
   async tryStart(): Promise<void> {
     const g = this.game!;
     if (g.phase !== 'build' || this.checking) return;
+    const block = g.startBlock();
+    if (block) { this.toast(`${block}: drivers live or work there`, 'bad'); sfx('invalid'); return; }
     const cost = g.cost();
     if (cost > g.def.budget) { this.toast('Over budget: remove something first', 'bad'); sfx('invalid'); return; }
     const sim = g.makeSim();

@@ -51,7 +51,7 @@ describe.each(LEVELS.filter((l) => !only || only.includes(l.id)).map((l) => [l.i
       const late = new Map<string, number>();
       for (const p of sim.people) {
         if (p.state === 'home' && p.arrived <= 90) continue;
-        const k = `${p.mode}/${p.state} home#${p.home.id}@${p.home.x},${p.home.y} office#${p.office.id} car=${p.hasCar} legs=${p.legs.map((l) => l.k).join('>')}`;
+        const k = `${p.mode}/${p.state} home#${p.home.id}@${p.home.x},${p.home.y} office#${p.office.id} car=${p.drives} legs=${p.legs.map((l) => l.k).join('>')}`;
         late.set(k, (late.get(k) ?? 0) + 1);
       }
       console.log([...late].map(([k, n]) => `${n}x ${k}`).join(' || '));

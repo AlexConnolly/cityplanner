@@ -24,12 +24,12 @@ const L30 = (() => {
 export const CH3: LevelDef[] = [
   {
     id: 21, chapter: 3, name: 'First Train',
-    blurb: 'A whole town of commuters, far out past the river, and hardly anyone drives. A railway moves a crowd like nothing else.',
+    blurb: 'A whole town of commuters, far out past the river, and nobody drives. A railway moves a crowd like nothing else.',
     map: L21,
     buildings: [['office', 3, 7, 2, 2, 200], ...street('apartment', 38, 10, 4, 2.6, 25, 2, 2)],
     budget: 210000, star2: 170000, star3: 150000,
     tools: ['rail', 'station', 'line', 'path', 'erase'],
-    carShare: 0.15,
+    carShare: 0,
     hints: ['Draw rail like a road, then place a station on it near each end.', 'Each train carries 120 people.', 'Ground-level rail blocks walkers. People reach stations from either side.'],
     newThings: ['Railways, stations and trains'],
     solution: [
@@ -186,7 +186,7 @@ export const CH3: LevelDef[] = [
     budget: 280000, star2: 235000, star3: 205000,
     tools: ['road', 'rail', 'station', 'line', 'erase'],
     features: ['raised'],
-    carShare: 1,
+    carShare: 1, carChoice: true,
     hints: ['People pick whatever gets them home fastest. A station by the door and frequent trains win them over.', 'Every car trip adds to emissions. Trains add none.'],
     newThings: ['Emission caps'],
     solution: [
@@ -219,7 +219,7 @@ export const CH3: LevelDef[] = [
       { draw: 'road', pts: [[2.5, 6.4], [10.5, 6.4], [13.5, 8.3], [19.5, 8.3], [22, 6.4], [38.5, 6.4]] },
       { draw: 'road', pts: [[2.5, 13.8], [10.5, 13.8], [13.5, 11.9], [19.5, 11.9], [22, 13.8], [45, 13.8]] },
       { draw: 'road', pts: [[38, 6.4], [38, 13.8]], raised: true },
-      { draw: 'road', pts: [[21, 13.8], [21, 19]] },
+      { draw: 'road', pts: [[23, 13.8], [21, 15.6], [21, 19]] },
       { draw: 'road', pts: [[21, 19], [29, 19]] },
     ],
   },
