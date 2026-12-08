@@ -123,7 +123,7 @@ export class Renderer {
     const list: Drawable[] = [];
     for (const b of w.buildings) {
       if (b.kind === 'deco' && b.w === 0) continue;
-      const spr = buildingSprite({ kind: b.kind === 'deco' ? 'shop' : b.kind, w: b.w, d: b.d, seed: b.seed });
+      const spr = buildingSprite({ kind: b.kind === 'deco' || b.kind === 'arena' ? 'shop' : b.kind, w: b.w, d: b.d, seed: b.seed });
       this.pushStrips(list, spr, b.x, b.y, b.x + b.w, b.y + b.d);
     }
     w.trees.forEach((t, i) => {
