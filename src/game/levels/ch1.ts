@@ -153,7 +153,7 @@ export const CH1: LevelDef[] = [
     features: ['raised'],
     carShare: 1,
     departSpread: 30,
-    hints: ['Watch where the walkers go when they leave the office.', 'A road on any side of a building reaches it.'],
+    hints: ['Watch where the walkers go when they leave the office.'],
     newThings: ['Crossings: walkers crossing a road make the cars wait'],
     solution: [
       { draw: 'road', pts: [[7, 4.4], [33, 4.4]] },

@@ -1,11 +1,11 @@
-import { Renderer, DynSprite } from '../render/renderer';
+import { Renderer, DynSprite, buildingHeight } from '../render/renderer';
 import { toScreen, LAND_H } from '../render/iso';
 import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR, VEHICLE_WORD } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
 import { planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
-import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute, crossKey } from '../sim/sim';
+import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute, crossKey, ACCESS_R } from '../sim/sim';
 import { sampleAt } from '../sim/geom';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
@@ -862,13 +862,21 @@ export class Game {
         }
       }
     }
-    // join pins: homes and offices car owners use that no ground road reaches yet
+    // homes and offices car owners use that no ground road reaches yet: a road touching the outline on any side reaches them
     if (this.phase === 'build') {
-      g.fillStyle = '#f28c38';
+      const R = ACCESS_R - 0.4;
       for (const { b, at } of this.joins) {
         if (at) continue;
-        const [x, y] = sp(b.door.x, b.door.y).map(Math.round);
-        for (let k = 0; k < 48; k++) g.fillRect(Math.round(x + Math.cos(k * 0.1309) * 7), Math.round(y + Math.sin(k * 0.1309) * 3.5), 1, 1);
+        const c = [[b.x - R, b.y - R], [b.x + b.w + R, b.y - R], [b.x + b.w + R, b.y + b.d + R], [b.x - R, b.y + b.d + R]].map(([x, y]) => sp(x, y));
+        g.fillStyle = 'rgba(242,140,56,0.16)';
+        g.beginPath();
+        c.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.fill();
+        g.fillStyle = '#f28c38';
+        c.forEach(([x0, y0], i) => {
+          const [x1, y1] = c[(i + 1) % 4], n = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
+          for (let k = 0; k <= n; k++) if (k % 7 < 4) g.fillRect(Math.round(x0 + ((x1 - x0) * k) / n), Math.round(y0 + ((y1 - y0) * k) / n), 1, 1);
+        });
       }
     }
     this.drawRoutes(g, sp, true);
@@ -886,7 +894,7 @@ export class Game {
       const bob = Math.round(Math.sin(this.time * 4) * 1.5);
       for (const { b, at } of this.joins) {
         if (at) continue;
-        const [x, y] = sp(b.door.x, b.door.y, 1.1);
+        const [x, y] = sp(b.x + b.w / 2, b.y + b.d / 2, buildingHeight(b) + 0.3);
         pix(g, Math.round(x) - 6, Math.round(y) - 13 + bob, PIN, PIN_COL);
       }
     }
@@ -1116,7 +1124,7 @@ export class Game {
     sc.font = `900 ${Math.round(11 * dpr)}px Nunito`;
     for (const { b, at } of this.joins) {
       if (at) continue;
-      const [x, y] = toPx(b.door.x, b.door.y, 1.1);
+      const [x, y] = toPx(b.x + b.w / 2, b.y + b.d / 2, buildingHeight(b) + 0.3);
       const cx = Math.round(x + 6 * s + 2 * dpr), cy = Math.round(y + (bob - 12) * s);
       const t = String(this.splitOf(b.id).drive), w = Math.max(18 * dpr, sc.measureText(t).width + 8 * dpr), h = 18 * dpr;
       sc.fillStyle = '#fdf7ec'; sc.strokeStyle = '#24324a'; sc.lineWidth = 2 * dpr;

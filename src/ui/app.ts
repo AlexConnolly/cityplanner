@@ -512,7 +512,7 @@ export class App {
     const ic = (name: string, col = '#24324a') => `<span class="ico">${pixImg(name, col, 3)}</span>`;
     rules.push(`<li>${ic('person')} ${this.workerCount(def)} workers leave work from 5:00 PM</li>`);
     const split = g.commuteSplit();
-    if (split.drive) rules.push(`<li>${ic('car', '#d36d1c')} <span><b>${split.drive} drive.</b> ${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road at the door.' : ''}</span></li>`);
+    if (split.drive) rules.push(`<li>${ic('car', '#d36d1c')} <span><b>${split.drive} drive.</b> ${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road on any side.' : ''}</span></li>`);
     if (split.walk) rules.push(`<li>${ic('person', '#1f7a5c')} <span><b>${split.walk} walk or ride.</b> On foot, or by bus, train or boat when it is quicker.</span></li>`);
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
