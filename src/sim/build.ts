@@ -491,7 +491,7 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
     // a land tile touching water
     const xi = Math.floor(x), yi = Math.floor(y);
     if (world.tile(xi, yi) === T.Water || world.tile(xi, yi) === T.Mountain || world.tile(xi, yi) < 0) return null;
-    if (world.buildingAt(xi, yi)) return null;
+    if (world.tileTaken(xi, yi)) return null;
     let wd: [number, number] | null = null;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (world.tile(xi + dx, yi + dy) === T.Water) { wd = [dx, dy]; break; }
     if (!wd) return null;
@@ -502,7 +502,7 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
     const xi = Math.floor(x - 1), yi = Math.floor(y - 0.5);
     for (let yy = yi; yy < yi + 2; yy++) for (let xx = xi; xx < xi + 3; xx++) {
       const t = world.tile(xx, yy);
-      if (t < 0 || t === T.Water || t === T.Mountain || world.buildingAt(xx, yy)) return null;
+      if (t < 0 || t === T.Water || t === T.Mountain || world.tileTaken(xx, yy)) return null;
     }
     return { x: xi + 1.5, y: yi + 1, h: 0, ang: 0 };
   }

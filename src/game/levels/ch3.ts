@@ -246,7 +246,7 @@ export const CH3: LevelDef[] = [
       { draw: 'road', pts: [[2.5, 8.4], [20, 8.4], [22, 7], [47, 7]] },
       { draw: 'road', pts: [[5.6, 22], [5.6, 15.6]] },
       { draw: 'road', pts: [[5.6, 15.6], [22, 17], [33, 17], [36, 15.5], [47, 15.5]] },
-      { draw: 'road', pts: [[45.5, 7], [45.5, 15.5]], raised: true },
+      { draw: 'road', pts: [[44.5, 7], [44.5, 15.5]], raised: true },
     ],
   },
 ];

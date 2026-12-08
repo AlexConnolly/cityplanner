@@ -198,7 +198,8 @@ export const CH1: LevelDef[] = [
     hints: ['Mix roads for drivers and paths for walkers.'],
     solution: [
       { draw: 'road', pts: [[5.6, 4.5], [10, 6.2], [23, 5], [34.5, 5]] },
-      { draw: 'road', pts: [[20, 5.4], [21, 17.5], [34.5, 17.5]] },
+      { draw: 'road', pts: [[20, 5.4], [21, 17.5]] },
+      { draw: 'road', pts: [[21, 17.5], [34.5, 17.5]] },
       { draw: 'road', pts: [[20.6, 12], [11.5, 12]] },
     ],
   },

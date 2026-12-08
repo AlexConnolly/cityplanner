@@ -101,6 +101,24 @@ describe('sim', () => {
     s.runToEnd();
     expect(s.onTime()).toBe(10);
   });
+  it('buildings off the tile grid occupy exactly their footprint', () => {
+    const w = makeWorld(grass(60, 26));
+    const b = w.addBuilding({ kind: 'apartment', x: 3, y: 19.8, w: 2, d: 2, seed: 1, workers: 0, residents: 10, door: { x: 4, y: 22.05 } });
+    expect(w.buildingAt(4, 20.5)).toBe(b);
+    expect(w.buildingAt(4, 21.7)).toBe(b);
+    expect(w.buildingAt(4, 19.5)).toBeNull();
+    expect(w.buildingAt(51.5, 19.5)).toBeNull();
+  });
+  it('people reach the doors of apartments facing each other across a street', () => {
+    const w = makeWorld(grass(40, 26));
+    office(w, 3, 3, 20);
+    for (let i = 0; i < 2; i++) {
+      w.addBuilding({ kind: 'apartment', x: 20 + i * 3, y: 16.2, w: 2, d: 2, seed: i, workers: 0, residents: 5, door: { x: 21 + i * 3, y: 18.45 } });
+      w.addBuilding({ kind: 'apartment', x: 20 + i * 3, y: 19.8, w: 2, d: 2, seed: i + 9, workers: 0, residents: 5, door: { x: 21 + i * 3, y: 22.05 } });
+    }
+    const s = new Sim(w, new Plan(), cfg(0));
+    expect(s.unreachable().length).toBe(0);
+  });
   it('a pedestrian on the road stops the traffic', () => {
     const run = (block: boolean) => {
       const w = makeWorld(grass(40, 12));

@@ -43,15 +43,23 @@ export class World {
   addBuilding(b: Omit<Building, 'id'>) {
     const nb: Building = { ...b, id: this.buildings.length };
     this.buildings.push(nb);
-    for (let y = b.y; y < b.y + b.d; y++) for (let x = b.x; x < b.x + b.w; x++) this.occ[y * this.W + x] = nb.id;
+    // every tile the footprint touches; buildingAt then checks the exact footprint
+    // ponytail: one building per tile, keep a list per tile if buildings ever share one
+    for (let y = Math.floor(b.y); y < Math.ceil(b.y + b.d); y++) for (let x = Math.floor(b.x); x < Math.ceil(b.x + b.w); x++) this.occ[y * this.W + x] = nb.id;
     return nb;
+  }
+
+  tileTaken(xi: number, yi: number) {
+    return xi >= 0 && yi >= 0 && xi < this.W && yi < this.H && this.occ[yi * this.W + xi] >= 0;
   }
 
   buildingAt(x: number, y: number) {
     const xi = Math.floor(x), yi = Math.floor(y);
     if (xi < 0 || yi < 0 || xi >= this.W || yi >= this.H) return null;
     const id = this.occ[yi * this.W + xi];
-    return id >= 0 ? this.buildings[id] : null;
+    if (id < 0) return null;
+    const bd = this.buildings[id];
+    return x >= bd.x && x < bd.x + bd.w && y >= bd.y && y < bd.y + bd.d ? bd : null;
   }
 
   private computeMountains() {
