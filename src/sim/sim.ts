@@ -70,7 +70,23 @@ export interface Person {
   moving: boolean;
   replans: number;
   routes?: Route[];
+  /** Minutes lost per cause key. */
+  lost: Map<number, number>;
 }
+
+export interface LostCause {
+  kind: 'junction' | 'cross' | 'closure' | 'jam' | 'stop' | 'exit' | 'long' | 'noway';
+  at: Pt;
+  late: number;
+  minutes: number;
+  ref?: number;
+  mode?: 'walk' | 'car' | 'transit';
+}
+
+// cause keys: kind * CK + id
+const CK = 1e9;
+const C_KIND = ['jam', 'junction', 'cross', 'closure', 'jam', 'stop', 'exit', 'jam'] as const;
+const C_JUNCTION = 1, C_CROSS = 2, C_CLOSURE = 3, C_JAM = 4, C_STOP = 5, C_EXIT = 6, C_RAILJAM = 7;
 
 export interface Visit { stop: Stop; pos: EdgePos | null; }
 export interface Hop { route: Route | null; path: Pt[] | null; cum: number[] | null; time: number; }
@@ -162,7 +178,7 @@ export class Sim {
     return {
       id, office, home, drives, depart, state: 'office', legs: [], leg: 0,
       x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
-      waitSince: 0, veh: null, arrived: -1, mode: null, color: Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0,
+      waitSince: 0, veh: null, arrived: -1, mode: null, color: Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
     };
   }
 
@@ -355,6 +371,7 @@ export class Sim {
         this.stepWalk(p);
         return;
       case 'wait':
+        this.lose(p, C_STOP * CK + p.stopId);
         if (this.t - p.waitSince > 25 && p.replans < 2) {
           // nothing came: reconsider from the stop
           this.leaveStop(p);
@@ -364,6 +381,7 @@ export class Sim {
         }
         return;
       case 'parkwait':
+        this.lose(p, this.exitCause(p));
         this.trySpawnCar(p);
         return;
       default:
@@ -638,10 +656,12 @@ export class Sim {
   }
 
   private moveOnLink(g: LinkGraph, v: Veh, l: Link, lane: Veh[], i: number) {
-    let limit = Infinity; // max position this step
+    let limit = Infinity, cause = 0; // max position this step, and what sets it
+    const jam = (g === this.rails ? C_RAILJAM : C_JAM) * CK;
     if (i > 0) {
       const lead = lane[i - 1];
       limit = lead.p - lead.len - MIN_GAP;
+      cause = lead.cause || jam + l.id;
     } else {
       const isLast = v.ri >= v.route.length - 1;
       if (isLast) limit = v.endP;
@@ -663,26 +683,44 @@ export class Sim {
             if (!q.includes(v)) q.push(v);
           }
           limit = l.len - 0.05;
+          cause = C_JUNCTION * CK + node;
           v.waitJ += v.p > l.len - 0.3 ? DT : 0;
         } else {
-          const nlane = nl.lanes.reduce((m, ln) => Math.max(m, ln.length ? ln[ln.length - 1].p - ln[ln.length - 1].len - MIN_GAP : 99), -Infinity);
-          limit = l.len + Math.max(-0.05, nlane);
+          let room = -Infinity, tail: Veh | undefined;
+          for (const ln of nl.lanes) {
+            const t = ln[ln.length - 1], r = t ? t.p - t.len - MIN_GAP : 99;
+            if (r > room) { room = r; tail = t; }
+          }
+          limit = l.len + Math.max(-0.05, room);
+          cause = tail?.cause || jam + nl.id;
         }
-        limit = Math.min(limit, hold);
+        if (hold < limit) { limit = hold; cause = C_CLOSURE * CK + nl.id; }
       }
     }
-    if (v.type === 'car' && g.closed(l, this.t) && l.closure!.to < DEADLINE && (v.enterT ?? 0) >= l.closure!.from && v.p < l.closure!.s0 - 0.25) limit = Math.min(limit, l.closure!.s0 - 0.3);
+    if (v.type === 'car' && g.closed(l, this.t) && l.closure!.to < DEADLINE && (v.enterT ?? 0) >= l.closure!.from && v.p < l.closure!.s0 - 0.25 && l.closure!.s0 - 0.3 < limit) {
+      limit = l.closure!.s0 - 0.3;
+      cause = C_CLOSURE * CK + l.id;
+    }
     // pedestrians on the road ahead
     const bl = this.blockers.get(l.e.id);
     if (bl) for (const b of bl) {
       const pc = l.dir === 1 ? b.s : l.len - b.s;
-      if (pc > v.p + 0.02) limit = Math.min(limit, pc - 0.32);
+      if (pc > v.p + 0.02 && pc - 0.32 < limit) {
+        limit = pc - 0.32;
+        cause = C_CROSS * CK + l.e.id * 1000 + Math.round(b.s);
+      }
     }
     const gap = limit - v.p;
     const vt = Math.max(0, Math.min(v.vmax * (l.vmax / SPEED_ROAD_REF(l)), gap / 0.14));
     const acc = v.type === 'car' ? 9 : v.type === 'bus' ? 5 : 3;
     v.v += Math.max(-40 * DT, Math.min(acc * DT, vt - v.v));
     if (v.v < 0) v.v = 0;
+    v.cause = v.v < v.vmax * 0.25 && gap < 0.6 ? cause : 0;
+    if (v.cause) {
+      const p = (v as any).person as Person | undefined;
+      if (p) this.lose(p, v.cause);
+      else for (const q of (v as TVeh).pax ?? []) this.lose(q, v.cause);
+    }
     v.p = Math.min(v.p + v.v * DT, Math.max(v.p, limit));
     l.vSum += v.v; l.vN++;
     if (v.type === 'car') this.co2 += v.v * DT;
@@ -723,6 +761,60 @@ export class Sim {
     v.y = q.y + Math.cos(ang) * off;
     v.h = q.h;
     v.ang = ang;
+  }
+
+  /** A car park queue is the fault of whatever holds up the traffic outside it, if anything does. */
+  private exitCause(p: Person) {
+    const r = p.routes?.[0];
+    if (r) {
+      let near: Veh | undefined, d = 1;
+      for (const ln of r.links[0].lanes) for (const v of ln) if (Math.abs(v.p - r.startP) < d) { d = Math.abs(v.p - r.startP); near = v; }
+      if (near?.cause) return near.cause;
+    }
+    return C_EXIT * CK + p.office.id;
+  }
+
+  private lose(p: Person, key: number) {
+    p.lost.set(key, (p.lost.get(key) ?? 0) + DT);
+  }
+
+  /** Why people were late: each cause that cost late people real time, the one that made most of them late first. */
+  lostReport(): LostCause[] {
+    const keys = new Map<number, { min: number; n: number; late: number }>();
+    const noway: Person[] = [], long = new Map<'walk' | 'car' | 'transit', Person[]>();
+    for (const p of this.people) {
+      if (p.state === 'home' && p.arrived <= DEADLINE) continue;
+      if (p.state === 'stuck') { noway.push(p); continue; }
+      let top = 0, topMin = 0;
+      for (const [k, m] of p.lost) {
+        const e = keys.get(k) ?? { min: 0, n: 0, late: 0 };
+        e.min += m; e.n++;
+        keys.set(k, e);
+        if (m > topMin) { topMin = m; top = k; }
+      }
+      if (topMin >= 3) keys.get(top)!.late++;
+      else {
+        const m = p.mode ?? 'walk';
+        if (!long.has(m)) long.set(m, []);
+        long.get(m)!.push(p);
+      }
+    }
+    const homes = (ps: Person[]) => ({ x: ps.reduce((a, p) => a + p.home.door.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.home.door.y, 0) / ps.length });
+    const out: LostCause[] = [];
+    if (noway.length) out.push({ kind: 'noway', at: homes(noway), late: noway.length, minutes: 0 });
+    for (const [k, e] of keys) if (e.late) out.push({ kind: C_KIND[Math.floor(k / CK)], at: this.causeAt(k), late: e.late, minutes: e.min / e.n, ref: k % CK });
+    for (const [mode, ps] of long) out.push({ kind: 'long', at: homes(ps), late: ps.length, minutes: 0, mode });
+    return out.sort((a, b) => b.late - a.late || b.minutes - a.minutes);
+  }
+
+  private causeAt(k: number): Pt {
+    const kind = Math.floor(k / CK), id = k % CK;
+    const mid = (e: NetEdge) => posOnEdge(e, e.cum[e.cum.length - 1] / 2);
+    if (kind === C_JUNCTION) { const n = this.plan.net.nodes.get(id)!; return { x: n.x, y: n.y }; }
+    if (kind === C_CROSS) return posOnEdge(this.plan.net.edges.get(Math.floor(id / 1000))!, id % 1000);
+    if (kind === C_STOP) { const s = this.plan.stops.get(id)!; return { x: s.x, y: s.y }; }
+    if (kind === C_EXIT) return { ...this.world.buildings[id].door };
+    return mid((kind === C_RAILJAM ? this.rails : this.roads).links.find((l) => l.id === id)!.e);
   }
 
   /** Pose of a train car `back` tiles behind the front, following the track back along the route. */

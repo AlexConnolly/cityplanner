@@ -614,8 +614,18 @@ export class Game {
     this.acc = 0;
     this.lastHome = 0;
     this.paused = false;
+    this.pins = [];
     sfx('start');
     this.hooks.changed();
+  }
+
+  /** Numbered spots from the last failed run, shown in build mode until the next run. */
+  pins: { x: number; y: number }[] = [];
+
+  focus(x: number, y: number) {
+    this.camTarget.x = x;
+    this.camTarget.y = y;
+    this.camTarget.scale = Math.max(this.camTarget.scale, Math.min(4, this.fitScale * 2));
   }
 
   stopRun() {
@@ -723,7 +733,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -1045,6 +1055,23 @@ export class Game {
   }
 
   /** Lines tool: a bright marker over every stop, at a fixed screen size. */
+  private drawPins(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
+    if (this.phase !== 'build') return;
+    const dpr = this.r.dpr, pulse = 0.5 + 0.5 * Math.sin(this.time * 4);
+    this.pins.forEach((p, i) => {
+      const [x, y] = toPx(p.x, p.y);
+      const col = CAUSE_COL[i % CAUSE_COL.length];
+      sc.strokeStyle = col; sc.lineWidth = 3 * dpr; sc.globalAlpha = 0.5 + 0.5 * pulse;
+      sc.beginPath(); sc.ellipse(x, y, (22 + 6 * pulse) * dpr, (11 + 3 * pulse) * dpr, 0, 0, Math.PI * 2); sc.stroke();
+      sc.globalAlpha = 1;
+      const cy = y - 34 * dpr;
+      sc.fillStyle = col; sc.strokeStyle = '#fff'; sc.lineWidth = 2.5 * dpr;
+      sc.beginPath(); sc.arc(x, cy, 13 * dpr, 0, Math.PI * 2); sc.fill(); sc.stroke();
+      sc.fillStyle = '#fff'; sc.font = `900 ${15 * dpr}px Nunito, sans-serif`; sc.textAlign = 'center'; sc.textBaseline = 'middle';
+      sc.fillText(String(i + 1), x, cy + dpr);
+    });
+  }
+
   private stopMarkers(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
     if (this.phase !== 'build' || this.tool !== 'line') return;
     const dpr = this.r.dpr, u = Math.max(1, Math.round(2 * dpr)), w = 32 * dpr, h = 26 * dpr;
@@ -1124,6 +1151,7 @@ export class Game {
   }
 }
 
+const CAUSE_COL = ['#b63b33', '#e7a91e'];
 const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60] };
 const ZONE_LABEL: Record<Exclude<ZoneRule, 'closure'>, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', noBuild: 'No building' };
 

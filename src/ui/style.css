@@ -194,6 +194,16 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .stat.bad .v { color: var(--bad); }
 .stat.good .v { color: var(--good-d); }
 .goals { display: grid; gap: 6px; margin-top: 12px; }
+.causes { margin-top: 12px; text-align: left; }
+.causes h4 { margin: 0 0 6px; font-size: 15px; font-weight: 900; }
+.cause { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); margin-top: 6px; }
+.cause .n { width: 28px; height: 28px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 15px; background: var(--ink-soft); }
+.cause .n0 { background: #b63b33; }
+.cause .n1 { background: #e7a91e; }
+.cause .tx { flex: 1; display: flex; flex-direction: column; }
+.cause .tx b { font-size: 14.5px; font-weight: 900; }
+.cause .tx span { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+.cause .btn.small { padding: 4px 10px; font-size: 13px; }
 .goal { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 14px; padding: 7px 10px; border-radius: 10px; background: var(--paper-2); }
 .goal.ok { color: var(--good-ink); }
 .goal.no { color: var(--ink-soft); }

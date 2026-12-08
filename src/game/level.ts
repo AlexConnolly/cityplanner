@@ -4,7 +4,7 @@ import { parseMap } from '../sim/mapparse';
 import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
 import type { Weather, SimConfig } from '../sim/sim';
 import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
-import type { Sim } from '../sim/sim';
+import type { Sim, LostCause } from '../sim/sim';
 import { fmtCo2 } from '../util';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
@@ -147,6 +147,7 @@ export interface RunResult {
   avgTrip: number;
   byMode: { walk: number; car: number; transit: number };
   failReasons: string[];
+  causes: LostCause[];
 }
 
 export const levelCost = (world: World, plan: Plan) => planCost(world, plan, (m) => VEHICLE_COST[m as LineMode]);
@@ -171,5 +172,5 @@ export function evaluate(def: LevelDef, world: World, plan: Plan, sim: Sim): Run
   if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions of ${fmtCo2(sim.co2)} went over the ${fmtCo2(def.maxCo2)} limit`);
   const success = fail.length === 0;
   const stars = success ? (cost <= def.star3 ? 3 : cost <= def.star2 ? 2 : 1) : 0;
-  return { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail };
+  return { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail, causes: success ? [] : sim.lostReport() };
 }

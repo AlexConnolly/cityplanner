@@ -20,6 +20,8 @@ export interface Veh {
   enterT?: number; // when it entered its current link; a closure that starts later lets it finish the link
   dwell: number;
   color: number;
+  /** What is holding it up this step, as a cause key (0 when moving freely). */
+  cause?: number;
   // render state
   x: number;
   y: number;

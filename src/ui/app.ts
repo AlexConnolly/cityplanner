@@ -7,7 +7,7 @@ import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
-import { DEADLINE, Person } from '../sim/sim';
+import { DEADLINE, Person, LostCause, stopName } from '../sim/sim';
 import { STOP_COST, BASE_COST } from '../sim/build';
 import { thumbnail } from './thumb';
 import { nightness } from '../render/renderer';
@@ -615,14 +615,19 @@ export class App {
           <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span></div>
         <div class="goals">${goals.map((x) => `<div class="goal ${x.ok ? 'ok' : 'no'}">${pixImg(x.ok ? 'check' : 'cross', x.ok ? '#1b7f5e' : '#5b6b84', 3)} ${x.t}</div>`).join('')}</div>
         ${!r.success && r.failReasons.length > 1 ? `<p style="font-size:14px">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
-        ${!r.success ? `<p style="font-size:14px">${failHint(r)}</p>` : ''}
+        ${!r.success ? (r.causes.length ? whatWentWrong(r, g) : `<p style="font-size:14px">${failHint(r)}</p>`) : ''}
         ${rankUp ? `<p style="text-align:center;font-family:Pix;font-size:20px;color:var(--accent-d)">Promoted to ${rank(starsAfter)}!</p>` : ''}
         <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn ${r.success ? '' : 'primary'}" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#24324a', 3)}</button>` : ''}</div>`);
       w.dataset.sticky = '1';
       this.bindButtons(w);
       if (r.success) for (let i = 0; i < r.stars; i++) setTimeout(() => sfx('star', { rate: 1 + i * 0.12 }), 200 + i * 260 + 120);
       if (firstClear && next && !save.levels[next.id]) setTimeout(() => sfx('unlock'), 1200);
-      w.querySelector('[data-a=edit]')!.addEventListener('click', () => { this.closeModal(w); g.stopRun(); });
+      const pins = r.causes.slice(0, 2).map((c) => c.at);
+      w.querySelector('[data-a=edit]')!.addEventListener('click', () => { this.closeModal(w); g.stopRun(); g.pins = pins; });
+      w.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => b.addEventListener('click', () => {
+        const at = pins[+b.dataset.show!];
+        this.closeModal(w); g.stopRun(); g.pins = pins; g.focus(at.x, at.y);
+      }));
       w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
       w.querySelector('[data-a=next]')?.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.startLevel(next!)); });
     }, 600);
@@ -709,6 +714,34 @@ function short(v: number) {
 function cap(s: string) {
   return s[0].toUpperCase() + s.slice(1);
 }
+const PERSON_WORD = (n: number) => `${n} ${n === 1 ? 'person was' : 'people were'} late`;
+
+function causeText(c: LostCause, g: Game): [string, string] {
+  const late = PERSON_WORD(c.late), m = `${Math.max(1, Math.round(c.minutes))} min`;
+  switch (c.kind) {
+    case 'junction': return ['Junction jammed', `${late}. Cars queued here about ${m}.`];
+    case 'cross': return ['Walkers crossing held the traffic', `${late}. Cars waited about ${m} for the crowd to cross.`];
+    case 'closure': return ['Road closed', `${late}. They were held about ${m} at the closure.`];
+    case 'jam': return ['Traffic queued on this road', `${late}. They sat in the queue about ${m}.`];
+    case 'stop': {
+      const s = g.plan.stops.get(c.ref!);
+      return [`${s ? stopName(g.plan, s) : 'A stop'} could not keep up`, `${late}. They waited about ${m} for a ride.`];
+    }
+    case 'exit': return ['Cars stuck in the office car park', `${late}. They waited about ${m} to join the busy road outside.`];
+    case 'noway': return ['No way home', `${c.late} ${c.late === 1 ? 'person' : 'people'} could not get home at all.`];
+    default: return [c.mode === 'car' ? 'The drive was too long' : c.mode === 'transit' ? 'The trip was too long' : 'Too far to walk',
+      `${late}. ${c.mode === 'car' ? 'They drove' : c.mode === 'transit' ? 'They took a line' : 'They walked'} the whole way with nothing in the way.`];
+  }
+}
+
+function whatWentWrong(r: RunResult, g: Game) {
+  const rows = r.causes.slice(0, 2).map((c, i) => {
+    const [t, s] = causeText(c, g);
+    return `<div class="cause"><span class="n n${i}">${i + 1}</span><div class="tx"><b>${t}</b><span>${s}</span></div><button class="btn small" data-show="${i}">Show</button></div>`;
+  }).join('');
+  return `<div class="causes"><h4>What went wrong</h4>${rows}<div class="cause ok"><span class="n">${pixImg('check', '#fff', 2)}</span><div class="tx"><b>Everyone else got home</b><span>${r.onTime} of ${r.total} on time.</span></div></div></div>`;
+}
+
 function failHint(r: RunResult) {
   if (r.stuck > 0) return 'Some workers could not find any way home. Hover the red markers and connect those offices.';
   if (r.byMode.walk > r.byMode.car + r.byMode.transit) return 'Most people walked. Give them a faster way home.';
