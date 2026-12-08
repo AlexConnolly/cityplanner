@@ -32,6 +32,7 @@ export const VEH = {
 const MODE_VEH: Record<LineMode, VehType> = { bus: 'bus', train: 'train', intercity: 'intercity', ferry: 'ferry', air: 'plane' };
 const DWELL: Record<LineMode, number> = { bus: 0.3, train: 0.6, intercity: 0.9, ferry: 0.8, air: 3 };
 const MIN_GAP = 0.12;
+const BAY = 0.3; // how far a dwelling bus pulls toward the kerb
 export const ACCESS_R = 1.3;
 
 export type PState = 'office' | 'walk' | 'wait' | 'ride' | 'drive' | 'parkwait' | 'home' | 'stuck';
@@ -191,13 +192,17 @@ export class Sim {
     const vt = MODE_VEH[run.mode];
     const spec = VEH[vt];
     const n = run.line.vehicles;
+    const free = run.mode === 'ferry' || run.mode === 'air';
+    const atHop = new Map<number, number>();
     for (let k = 0; k < n; k++) {
-      // spread vehicles over the cycle by starting them at different hops
+      // spread vehicles over the cycle by starting them at different hops; lane vehicles sharing a hop leave the depot one by one
       const hop = Math.floor((k / n) * run.hops.length) % run.hops.length;
+      const j = atHop.get(hop) ?? 0;
+      atHop.set(hop, j + 1);
       const v: TVeh = {
         id: this.vid++, type: vt, link: null, lane: 0, p: 0, v: 0, vmax: spec.vmax, len: spec.len, route: [], ri: 0, endP: 0, waitJ: 0,
-        dwell: 0.2 + k * 0.05, color: run.line.color, x: run.visits[hop].stop.x, y: run.visits[hop].stop.y, h: run.visits[hop].stop.h, ang: run.visits[hop].stop.ang,
-        alive: true, run, hop, atStop: true, pax: [], cap: spec.cap, fs: 0,
+        dwell: 0.2 + k * 0.05 + j * 0.4, color: run.line.color, x: run.visits[hop].stop.x, y: run.visits[hop].stop.y, h: run.visits[hop].stop.h, ang: run.visits[hop].stop.ang,
+        alive: free, run, hop, atStop: true, pax: [], cap: spec.cap, fs: 0,
       };
       run.vehicles.push(v);
     }
@@ -752,6 +757,31 @@ export class Sim {
     const run = v.run;
     const visit = run.visits[v.hop];
     const sid = visit.stop.id;
+    if (v.alive) this.board(v, run, sid, visit);
+    v.dwell -= DT;
+    if (v.dwell > 0) return;
+    // depart toward the next stop
+    const hop = run.hops[v.hop];
+    if (v.type === 'ferry' || v.type === 'plane') { v.atStop = false; v.fs = 0; return; }
+    const r = hop.route!;
+    const first = r.links[0];
+    const lane = 0;
+    // wait at the stop until the line's previous vehicle has pulled away; cars just make room as usual
+    if (first.lanes[lane].some((u) => u !== v && (u as TVeh).run === run && u.p - u.len - MIN_GAP < r.startP - 0.01 && r.startP - v.len - MIN_GAP < u.p - 0.01)) return;
+    v.atStop = false;
+    v.alive = true;
+    v.route = r.links;
+    v.ri = 0;
+    v.p = r.startP;
+    v.endP = r.endP;
+    v.link = first;
+    v.lane = lane;
+    v.v = 0;
+    insertSorted(first.lanes[lane], v);
+    this.placeVeh(v);
+  }
+
+  private board(v: TVeh, run: LineRun, sid: number, visit: LineRun['visits'][number]) {
     // unload
     const stay: Person[] = [];
     for (const p of v.pax) {
@@ -786,35 +816,28 @@ export class Sim {
         }
       }
     }
-    v.dwell -= DT;
-    if (v.dwell > 0) return;
-    // depart toward the next stop
-    const hop = run.hops[v.hop];
-    v.atStop = false;
-    if (v.type === 'ferry' || v.type === 'plane') { v.fs = 0; return; }
-    const r = hop.route!;
-    const first = r.links[0];
-    const lane = 0;
-    v.route = r.links;
-    v.ri = 0;
-    v.p = r.startP;
-    v.endP = r.endP;
-    v.link = first;
-    v.lane = lane;
-    v.v = 0;
-    insertSorted(first.lanes[lane], v);
-    this.placeVeh(v);
   }
 
-  /** Called when a lane vehicle of a line reaches its hop end. */
+  /** Leave the lane for the kerb bay, behind any bus already dwelling at this stop, so traffic passes and buses never stack. */
+  private pullIn(v: TVeh) {
+    const stop = v.run.visits[(v.hop + 1) % v.run.hops.length].stop;
+    const peers = this.runs.flatMap((r) => r.vehicles.filter((u) => u !== v && u.alive && u.atStop && !u.link && u.type === v.type && r.visits[u.hop].stop === stop));
+    const c = Math.cos(v.ang), n = Math.sin(v.ang), side = v.type === 'bus' ? BAY : 0;
+    const x0 = v.x - n * side, y0 = v.y + c * side;
+    for (let k = 0; ; k++) {
+      const x = x0 - c * k * (v.len + MIN_GAP), y = y0 - n * k * (v.len + MIN_GAP);
+      if (peers.some((u) => Math.hypot(u.x - x, u.y - y) < v.len)) continue;
+      v.x = x; v.y = y;
+      return;
+    }
+  }
+
+  /** Called when a vehicle of a line reaches its hop end. */
   private arriveAtStop(v: TVeh) {
-    const run = v.run;
-    v.hop = (v.hop + 1) % run.hops.length;
+    v.hop = (v.hop + 1) % v.run.hops.length;
     v.atStop = true;
-    v.dwell = DWELL[run.mode];
+    v.dwell = DWELL[v.run.mode];
     v.v = 0;
-    const s = run.visits[v.hop].stop;
-    void s;
   }
 
   private stepFree(v: TVeh) {
@@ -839,6 +862,7 @@ export class Sim {
         const lane = v.link.lanes[v.lane];
         const i = lane.indexOf(v);
         if (i >= 0) lane.splice(i, 1);
+        this.pullIn(v);
         v.link = null;
         this.arriveAtStop(v);
       }

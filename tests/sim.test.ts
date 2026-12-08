@@ -51,6 +51,26 @@ describe('sim', () => {
     expect(st.byMode.transit).toBeGreaterThan(30);
     expect(s.onTime()).toBe(40);
   });
+  it('buses on one line never drive through each other', () => {
+    const w = townWorld();
+    const plan = new Plan();
+    draw(w, plan, 'road', [[3, 7], [53, 7]]);
+    const stops = [4, 18, 32, 50].map((x) => stop(w, plan, 'bus', x, 7).id);
+    line(plan, 'bus', stops, 6);
+    const s = new Sim(w, plan, cfg(0));
+    let worst = Infinity;
+    for (let k = 0; k < 4000; k++) {
+      s.tick();
+      const vs = s.runs[0].vehicles;
+      for (let i = 0; i < vs.length; i++) for (let j = i + 1; j < vs.length; j++) {
+        const a = vs[i], b = vs[j];
+        // a dwelling bus waits in the kerb bay, beside the lane moving buses use
+        if (!a.alive || !b.alive || a.atStop !== b.atStop || Math.cos(a.ang - b.ang) < 0.9) continue;
+        worst = Math.min(worst, Math.hypot(a.x - b.x, a.y - b.y));
+      }
+    }
+    expect(worst).toBeGreaterThan(0.8);
+  });
   it('a train line carries people', () => {
     const w = townWorld();
     const plan = new Plan();

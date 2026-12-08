@@ -583,6 +583,16 @@ export class Game {
     return this.sim ? this.sim.t : 0;
   }
 
+  /** Depth key that puts a train car under a station roof it overlaps, or null when it is clear of every station. */
+  private underRoof(x: number, y: number, h: number): number | null {
+    for (const s of this.plan.stops.values()) {
+      if (s.kind !== 'station' || Math.abs(s.h - h) > 0.3) continue;
+      const dx = x - s.x, dy = y - s.y, c = Math.cos(s.ang), n = Math.sin(s.ang);
+      if (Math.abs(dx * c + dy * n) < STATION_HALF_LEN + CAR_HALF_LEN && Math.abs(dy * c - dx * n) < 0.7) return s.x + s.y + 0.69;
+    }
+    return null;
+  }
+
   render() {
     const dyn: DynSprite[] = [];
     const vs = vehicleSprites();
@@ -608,6 +618,7 @@ export class Game {
         dyn.push({ key: v.x + v.y + (v.h > 0.3 ? 0.5 : v.h > 0.05 ? 0.47 : 0), spr: vs.cars[v.color % vs.cars.length].dirs[dirIndex(v.ang)], x: sx, y: sy });
       }
       for (const run of this.sim.runs) for (const v of run.vehicles) {
+        if (!v.alive) continue;
         if (v.atStop && (v.type === 'ferry' || v.type === 'plane')) {
           const st = run.visits[v.hop].stop;
           v.x = st.x; v.y = st.y;
@@ -625,7 +636,7 @@ export class Game {
             const off = c * 1.38;
             const cx = v.x - Math.cos(v.ang) * off, cy = v.y - Math.sin(v.ang) * off;
             const [tx, ty] = toScreen(P, cx, cy, LAND_H + v.h);
-            dyn.push({ key: cx + cy + (v.h > 0.3 ? 0.5 : 0) + 0.01, spr: set.dirs[dirIndex(v.ang)], x: tx, y: ty });
+            dyn.push({ key: this.underRoof(cx, cy, v.h) ?? cx + cy + (v.h > 0.3 ? 0.5 : 0) + 0.01, spr: set.dirs[dirIndex(v.ang)], x: tx, y: ty });
           }
         } else dyn.push({ key, spr: set.dirs[dirIndex(v.ang)], x: sx, y: sy });
       }
@@ -937,6 +948,9 @@ function quant(a: number) {
   const n = 16;
   return (Math.round((a / (Math.PI * 2)) * n) / n) * Math.PI * 2;
 }
+
+const STATION_HALF_LEN = 1.25;
+const CAR_HALF_LEN = 0.69;
 
 function pix(g: CanvasRenderingContext2D, x: number, y: number, rows: string[], col: Record<string, string>) {
   rows.forEach((r, j) => [...r].forEach((c, i) => { if (col[c]) { g.fillStyle = col[c]; g.fillRect(x + i, y + j, 1, 1); } }));
