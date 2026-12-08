@@ -44,6 +44,7 @@ export class Game {
   // input
   stroke: Pt[] | null = null;
   anchor: Pt | null = null; // click-to-click drawing
+  showcase = false; // the menu's background town: no labels over the menu
   private held: { a: Pt; b: Pt; kind: LineKind } | null = null; // last click-by-click raised piece, end still up
   preview: BuildPlan | null = null;
   /** The part of the preview that will be built on release: all of it, a start of it, or nothing. */
@@ -767,7 +768,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);

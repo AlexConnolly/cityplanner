@@ -227,6 +227,7 @@ export class App {
       this.r.networkChanged();
       d.camTarget.scale = Math.max(2, d.camTarget.scale + 1);
       d.speed = 1;
+      d.showcase = true;
       this.demo = d;
     } else {
       this.r.setWorld(this.demo.world);
