@@ -232,7 +232,7 @@ export class App {
     const el = document.createElement('div');
     el.className = 'screen menu';
     el.innerHTML = `
-      <div class="logo">City<span>Planner</span></div>
+      <div class="logo">Commuter <span>Fever</span></div>
       <div class="tagline">Get everyone home by 6:30.</div>
       <div class="menu-buttons">
         <button class="btn primary big" data-a="play">${pixImg('play', '#24324a', 4)} Play</button>
