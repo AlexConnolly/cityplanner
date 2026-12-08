@@ -33,6 +33,8 @@ export function fmtTime(min: number) {
   return `${h > 12 ? h - 12 : h}:${m.toString().padStart(2, '0')}`;
 }
 
+export const fmtCo2 = (v: number) => `${Math.round(v).toLocaleString('en-US')} kg CO₂`;
+
 export function fmtMoney(v: number) {
   return '$' + Math.round(v).toLocaleString('en-US');
 }

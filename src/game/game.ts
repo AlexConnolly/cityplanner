@@ -221,7 +221,7 @@ export class Game {
     if (!reason && bp.cost > remaining) reason = 'Not enough budget';
     if (!reason && lim !== undefined && this.tilesUsed(bp.kind) + bp.len > lim + 0.01) reason = `Only ${lim} tiles of ${bp.kind} allowed`;
     if (!reason && this.def.maxTrees !== undefined && this.treesCut() + bp.natureTrees > this.def.maxTrees) reason = 'Would cut too many protected trees';
-    if (reason) bp.valid = false;
+    if (reason) { bp.valid = false; if (!bp.reasons.length) bp.reasons.push(reason); }
     const extra = bp.natureTrees ? ` · ${bp.natureTrees} trees` : '';
     const html = reason ? `${reason}` : `<span class="cost">$${bp.cost.toLocaleString()}</span> · ${bp.len.toFixed(1)} tiles${extra}`;
     this.hooks.tip(this.mouse.x, this.mouse.y, html, !!reason);

@@ -5,6 +5,7 @@ import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
 import type { Weather, SimConfig } from '../sim/sim';
 import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
 import type { Sim } from '../sim/sim';
+import { fmtCo2 } from '../util';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
 export type Feature = 'raised' | 'tunnel' | 'intercity';
@@ -160,7 +161,7 @@ export function evaluate(def: LevelDef, world: World, plan: Plan, sim: Sim): Run
   const fail: string[] = [];
   if (onTime < st.total) fail.push(`${st.total - onTime} ${st.total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
   if (def.maxTrees !== undefined && trees > def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${def.maxTrees})`);
-  if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions ${Math.round(sim.co2)} over the limit of ${def.maxCo2}`);
+  if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions of ${fmtCo2(sim.co2)} went over the ${fmtCo2(def.maxCo2)} limit`);
   const success = fail.length === 0;
   const stars = success ? (cost <= def.star3 ? 3 : cost <= def.star2 ? 2 : 1) : 0;
   return { success, onTime, total: st.total, late: st.total - onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail };

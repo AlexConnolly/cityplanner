@@ -5,7 +5,7 @@ import { LEVELS, CHAPTERS, levelById } from '../game/levels';
 import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
 import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
-import { fmtTime, fmtMoney } from '../util';
+import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS } from '../sim/plan';
 import { DEADLINE, Person } from '../sim/sim';
 import { STOP_COST, BASE_COST } from '../sim/build';
@@ -362,6 +362,7 @@ export class App {
     if (extra) {
       const parts: string[] = [];
       if (def.maxTrees !== undefined) parts.push(`${pixImg('leaf', '#26a37a', 2)} Trees cut ${g.treesCut()}/${def.maxTrees}`);
+      if (def.maxCo2 !== undefined) parts.push(`${pixImg('leaf', '#26a37a', 2)} <span class="co2"></span>`);
       if (def.limits?.stops !== undefined) parts.push(`Stops ${g.stopsUsed()}/${def.limits.stops}`);
       if (def.limits?.vehicles !== undefined) parts.push(`Vehicles ${g.vehiclesUsed()}/${def.limits.vehicles}`);
       if (def.limits?.lines !== undefined) parts.push(`Lines ${g.plan.lines.size}/${def.limits.lines}`);
@@ -463,6 +464,12 @@ export class App {
     if (he) he.innerHTML = `${pixImg('person', '#24324a', 3)} ${home}/${total}`;
     const hf = q('.clock .fill.h');
     if (hf) hf.style.width = `${(home / Math.max(1, total)) * 100}%`;
+    const co2 = q('.budget .co2'), max = g.def.maxCo2;
+    if (co2 && max !== undefined) {
+      const v = g.sim?.co2 ?? 0;
+      co2.textContent = `CO₂ ${Math.round(v).toLocaleString('en-US')}/${max.toLocaleString('en-US')} kg`;
+      co2.style.color = v > max ? 'var(--bad)' : '';
+    }
   }
 
   // ------------------------------------------------------------------ modals
@@ -475,7 +482,7 @@ export class App {
     rules.push(`<li>${ic('car')} ${def.carShare >= 1 ? 'Everyone owns a car' : def.carShare <= 0 ? 'Nobody owns a car' : `${Math.round(def.carShare * 100)}% of workers own a car`}</li>`);
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
-    if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${def.maxCo2}</li>`);
+    if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit, trains and boats do not.</li>`);
     if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
     for (const z of def.zones ?? []) {
       if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roads in the orange area close ${(z.to ?? 999) < 90 ? `from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to!)} PM` : `at ${fmtTime(z.from ?? 0)} PM and stay closed`}</li>`);
@@ -556,7 +563,7 @@ export class App {
       const goals = [
         { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },
         ...(def.maxTrees !== undefined ? [{ ok: r.trees <= def.maxTrees, t: `Cut at most ${def.maxTrees} protected trees (${r.trees})` }] : []),
-        ...(def.maxCo2 !== undefined ? [{ ok: r.co2 <= def.maxCo2, t: `Emissions at most ${def.maxCo2} (${Math.round(r.co2)})` }] : []),
+        ...(def.maxCo2 !== undefined ? [{ ok: r.co2 <= def.maxCo2, t: `Emissions at most ${fmtCo2(def.maxCo2)} (${fmtCo2(r.co2)})` }] : []),
         { ok: r.success && r.cost <= def.star2, t: `Spend at most ${fmtMoney(def.star2)}` },
         { ok: r.success && r.cost <= def.star3, t: `Spend at most ${fmtMoney(def.star3)}` },
       ];
