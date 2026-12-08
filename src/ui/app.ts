@@ -478,7 +478,7 @@ export class App {
     if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${def.maxCo2}</li>`);
     if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
     for (const z of def.zones ?? []) {
-      if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roadworks close the orange area from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to ?? 90)} PM</li>`);
+      if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roads in the orange area close ${(z.to ?? 999) < 90 ? `from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to!)} PM` : `at ${fmtTime(z.from ?? 0)} PM and stay closed`}</li>`);
       if (z.rule === 'noCars') rules.push(`<li>${ic('car', '#3b82f6')} No cars in the blue zone (buses allowed)</li>`);
       if (z.rule === 'noRaised') rules.push(`<li>${ic('warn', '#7c4dff')} No raised structures in the purple zone</li>`);
       if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised or in a tunnel</li>`);

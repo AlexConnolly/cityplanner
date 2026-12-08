@@ -341,15 +341,18 @@ export function trainModel(intercity: boolean): VoxelModel {
 }
 
 export function boatModel(): VoxelModel {
-  const m = new VoxelModel(18, 8, 8);
-  for (let x = 0; x < 18; x++) {
-    const taper = x > 13 ? (x - 13) : 0;
-    m.box(x, taper, 0, x + 1, 8 - taper, 3, x > 13 ? C.boatHull : C.boatHull);
-    m.box(x, taper, 1, x + 1, 8 - taper, 2, C.boatStripe);
+  const L = 30, B = 11;
+  const m = new VoxelModel(L, B, 12);
+  for (let x = 0; x < L; x++) {
+    const t = x > L - 9 ? Math.round(((x - (L - 9)) / 9) ** 1.6 * 4.5) : x < 2 ? 1 : 0;
+    m.box(x, t, 0, x + 1, B - t, 3, C.boatHull);
+    m.box(x, t, 1, x + 1, B - t, 2, C.boatStripe);
   }
-  m.box(1, 1, 3, 13, 7, 4, C.boatDeck);
-  m.box(3, 2, 4, 11, 6, 7, (x, y, z) => (z === 5 && x % 2 === 0 ? C.busWindow : C.white));
-  m.box(3, 2, 7, 11, 6, 8, C.boatStripe);
+  m.box(1, 1, 3, L - 6, B - 1, 4, C.boatDeck);
+  m.box(4, 2, 4, 21, B - 2, 7, (x, y, z) => (z === 5 && x % 2 === 0 ? C.busWindow : C.white));
+  m.box(6, 3, 7, 18, B - 3, 9, (x, y, z) => (z === 8 && (x % 2 === 0 || x >= 16) ? C.busWindow : C.white));
+  m.box(6, 3, 9, 18, B - 3, 10, C.boatStripe);
+  m.box(9, 4, 10, 12, 7, 12, C.boatHull);
   return m;
 }
 

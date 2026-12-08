@@ -87,6 +87,20 @@ describe('sim', () => {
     const s = new Sim(w, new Plan(), cfg(1));
     expect(s.unreachable().length).toBe(10);
   });
+  it('cars wait at a temporary closure on the only road instead of driving through', () => {
+    const w = makeWorld(grass(44, 12));
+    office(w, 2, 2, 10);
+    for (let i = 0; i < 2; i++) house(w, 38 + i * 2, 3, 5);
+    w.zones = [{ rule: 'closure', x0: 20, y0: 0, x1: 22, y1: 12, from: 0, to: 40 }];
+    const plan = new Plan();
+    draw(w, plan, 'road', [[3, 4.6], [41, 4.6]]);
+    const s = new Sim(w, plan, { carShare: 1, weather: 'clear', seed: 1, departSpread: 1 });
+    while (s.t < 39 && !s.done) s.tick();
+    expect(s.people.filter((p) => p.state === 'home').length).toBe(0);
+    expect(s.people.every((p) => p.mode === 'car')).toBe(true);
+    s.runToEnd();
+    expect(s.onTime()).toBe(10);
+  });
   it('a pedestrian on the road stops the traffic', () => {
     const run = (block: boolean) => {
       const w = makeWorld(grass(40, 12));

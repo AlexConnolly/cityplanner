@@ -504,10 +504,23 @@ export class Sim {
     const out: Route[] = [];
     if (!b) return out;
     for (const a of this.exits.get(p.office.id) ?? []) {
-      const r = route(this.roads, a, b, (l) => !l.carBan && !this.roads.closed(l, this.t));
-      if (r) out.push(r);
+      // a closure that reopens before the deadline is waited out, not driven around forever
+      const r = route(this.roads, a, b, (l) => !l.carBan && (!this.roads.closed(l, this.t) || l.closure!.to < DEADLINE));
+      if (r) { r.time += this.closureWait(r); out.push(r); }
     }
     return out.sort((x, y) => x.time - y.time);
+  }
+
+  /** Minutes spent waiting at closures on the way. Drivers know the schedule of temporary closures in advance. */
+  private closureWait(r: Route) {
+    let w = 0;
+    for (const l of r.links) {
+      const c = l.closure;
+      if (!c) continue;
+      if (this.roads.closed(l, this.t)) w = Math.max(w, c.to - this.t);
+      else if (c.to < DEADLINE && c.from > this.t && c.from < this.t + r.time + 2) w = Math.max(w, c.to - c.from);
+    }
+    return w;
   }
 
   private trySpawnCar(p: Person) {
@@ -529,7 +542,7 @@ export class Sim {
     if (!r) { p.state = 'parkwait'; return; }
     const link = r.links[0];
     const v: Veh = {
-      id: this.vid++, type: 'car', link, lane, p: r.startP, v: 0, vmax: VEH.car.vmax * this.carF, len: VEH.car.len, route: r.links, ri: 0, endP: r.endP,
+      id: this.vid++, type: 'car', enterT: this.t, link, lane, p: r.startP, v: 0, vmax: VEH.car.vmax * this.carF, len: VEH.car.len, route: r.links, ri: 0, endP: r.endP,
       waitJ: 0, dwell: 0, color: p.color, x: 0, y: 0, h: 0, ang: 0, alive: true,
     };
     insertSorted(link.lanes[lane], v);
@@ -593,6 +606,7 @@ export class Sim {
           v.p -= l.len;
           v.ri++;
           v.link = nl;
+          v.enterT = this.t;
           v.lane = nlane;
           (v as any).granted = undefined;
           v.waitJ = 0;
@@ -627,12 +641,15 @@ export class Sim {
       const isLast = v.ri >= v.route.length - 1;
       if (isLast) limit = v.endP;
       else {
-        const nl = v.route[v.ri + 1];
+        let nl = v.route[v.ri + 1];
         const node = l.to;
         const needGrant = g.junction.has(node) && (v as any).granted !== node;
-        const closed = g.closed(nl, this.t) && v.type === 'car';
-        if (closed) {
+        let hold = Infinity;
+        if (v.type === 'car' && g.closed(nl, this.t)) {
           this.reroute(v, l);
+          nl = v.route[v.ri + 1];
+          // a permanent closure waves through cars that have no way round; a temporary one holds them
+          if (g.closed(nl, this.t) && nl.closure!.to < DEADLINE) hold = l.len + nl.closure!.s0 - 0.3;
         }
         if (needGrant) {
           if (l.len - v.p < 0.6) {
@@ -646,8 +663,10 @@ export class Sim {
           const nlane = nl.lanes.reduce((m, ln) => Math.max(m, ln.length ? ln[ln.length - 1].p - ln[ln.length - 1].len - MIN_GAP : 99), -Infinity);
           limit = l.len + Math.max(-0.05, nlane);
         }
+        limit = Math.min(limit, hold);
       }
     }
+    if (v.type === 'car' && g.closed(l, this.t) && l.closure!.to < DEADLINE && (v.enterT ?? 0) >= l.closure!.from && v.p < l.closure!.s0 - 0.25) limit = Math.min(limit, l.closure!.s0 - 0.3);
     // pedestrians on the road ahead
     const bl = this.blockers.get(l.e.id);
     if (bl) for (const b of bl) {

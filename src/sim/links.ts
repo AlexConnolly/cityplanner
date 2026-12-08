@@ -17,6 +17,7 @@ export interface Veh {
   ri: number;
   endP: number;
   waitJ: number; // minutes spent waiting at a junction
+  enterT?: number; // when it entered its current link; a closure that starts later lets it finish the link
   dwell: number;
   color: number;
   // render state
@@ -38,7 +39,7 @@ export interface Link {
   kind: LineKind;
   lanes: Veh[][];
   carBan: boolean;
-  closure: { from: number; to: number } | null;
+  closure: { from: number; to: number; s0: number; s1: number } | null; // s0..s1: closed stretch along this link
   // congestion estimate
   tt: number;
   vSum: number;
@@ -60,10 +61,12 @@ export class LinkGraph {
       const lanes = e.kind === 'highway' ? 2 : 1;
       const carBan = zones.some((z) => z.rule === 'noCars' && e.pts.some((p) => p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1));
       const cz = zones.find((z) => z.rule === 'closure' && e.pts.some((p) => p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1));
-      const closure = cz ? { from: cz.from ?? 0, to: cz.to ?? 999 } : null;
+      let a = Infinity, b = -Infinity;
+      if (cz) e.pts.forEach((p, i) => { if (p.x >= cz.x0 && p.x < cz.x1 && p.y >= cz.y0 && p.y < cz.y1) { a = Math.min(a, e.cum[i]); b = Math.max(b, e.cum[i]); } });
       const mk = (dir: 1 | -1): Link => ({
+        closure: cz ? { from: cz.from ?? 0, to: cz.to ?? 999, s0: dir === 1 ? a : e.len - b, s1: dir === 1 ? b : e.len - a } : null,
         id: id++, e, dir, from: dir === 1 ? e.a : e.b, to: dir === 1 ? e.b : e.a, len: e.len, vmax: SPEED[e.kind], kind: e.kind,
-        lanes: Array.from({ length: lanes }, () => []), carBan, closure, tt: e.len / SPEED[e.kind], vSum: 0, vN: 0,
+        lanes: Array.from({ length: lanes }, () => []), carBan, tt: e.len / SPEED[e.kind], vSum: 0, vN: 0,
       });
       const pair = [mk(1), mk(-1)];
       for (const l of pair) {

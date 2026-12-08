@@ -34,7 +34,7 @@ export function vehicleSprites(): VehicleSprites {
     bus: bakeDirs(M.busModel(), [8, 2.5]),
     train: bakeDirs(M.trainModel(false), [11, 3]),
     intercity: bakeDirs(M.trainModel(true), [11, 3]),
-    boat: bakeDirs(M.boatModel(), [9, 4]),
+    boat: bakeDirs(M.boatModel(), [15, 5.5]),
     plane: bakeDirs(M.planeModel(), [14, 13], false),
   };
   return cached;

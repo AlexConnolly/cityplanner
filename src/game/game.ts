@@ -10,7 +10,7 @@ import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult } from './level';
 export type { RunResult };
 import { sfx } from '../audio';
-import { clamp } from '../util';
+import { clamp, fmtTime } from '../util';
 
 export type Phase = 'build' | 'run' | 'done';
 
@@ -673,6 +673,19 @@ export class Game {
     };
     // zones
     for (const z of this.world.zones) this.drawZone(g, sp, z);
+    // ferry wakes
+    if (this.sim) for (const run of this.sim.runs) for (const v of run.vehicles) {
+      if (v.type !== 'ferry' || v.atStop) continue;
+      const c = Math.cos(v.ang), s = Math.sin(v.ang);
+      for (let k = 0; k < 10; k++) {
+        const d = 0.85 + k * 0.22, w = 0.3 + k * 0.07;
+        g.fillStyle = `rgba(240,248,255,${0.75 * (1 - k / 10)})`;
+        for (const side of [-1, 1]) {
+          const [x, y] = sp(v.x - c * d - s * w * side, v.y - s * d + c * w * side, -LAND_H + 0.05);
+          g.fillRect(Math.round(x), Math.round(y), 2, 1);
+        }
+      }
+    }
     // building hints during build: connectors to roads
     if (this.phase === 'build') {
       for (const b of this.world.buildings) {
@@ -865,7 +878,7 @@ export class Game {
     sc.font = `900 ${Math.round(11 * dpr)}px Nunito`;
     sc.textBaseline = 'middle';
     for (const z of this.world.zones) {
-      const t = ZONE_LABEL[z.rule];
+      const t = z.rule === 'closure' ? `Closed ${fmtTime(z.from ?? 0)}${(z.to ?? 999) < 90 ? `–${fmtTime(z.to!)}` : ' on'}` : ZONE_LABEL[z.rule as Exclude<ZoneRule, 'closure'>];
       const [x, y] = toPx(z.x0 + 0.2, z.y0 + 0.2);
       const w = sc.measureText(t).width + 12 * dpr, h = 18 * dpr;
       sc.fillStyle = `rgb(${ZONE_COL[z.rule]})`;
@@ -888,7 +901,7 @@ export class Game {
 }
 
 const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60] };
-const ZONE_LABEL: Record<ZoneRule, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', closure: 'Roadworks', noBuild: 'No building' };
+const ZONE_LABEL: Record<Exclude<ZoneRule, 'closure'>, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', noBuild: 'No building' };
 
 function isLoop(run: LineRun) {
   const s = run.line.stops;
