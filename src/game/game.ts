@@ -4,7 +4,7 @@ import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
-import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
+import { planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
 import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
@@ -44,6 +44,8 @@ export class Game {
   stroke: Pt[] | null = null;
   anchor: Pt | null = null; // click-to-click drawing
   preview: BuildPlan | null = null;
+  /** The part of the preview that will be built on release: all of it, a start of it, or nothing. */
+  buildable: BuildPlan | null = null;
   mouse = { x: 0, y: 0, wx: 0, wy: 0, inside: false };
   erasing = false;
   lineDraft: number[] | null = null;
@@ -214,52 +216,59 @@ export class Game {
     this.stroke = null;
     this.anchor = null;
     this.preview = null;
+    this.buildable = null;
     this.lineDraft = null;
     this.hooks.tip(0, 0, null);
   }
 
   private refreshPreview() {
-    if (this.stroke && LINE_TOOLS[this.tool]) {
-      this.preview = planLine(this.world, this.plan, this.rules, LINE_TOOLS[this.tool]!, this.raised, this.stroke);
-      this.annotatePreview();
-    } else if (this.anchor && LINE_TOOLS[this.tool]) {
-      this.preview = planLine(this.world, this.plan, this.rules, LINE_TOOLS[this.tool]!, this.raised, [this.anchor, { x: this.mouse.wx, y: this.mouse.wy }]);
-      this.annotatePreview();
-    }
+    const kind = LINE_TOOLS[this.tool];
+    const raw = this.stroke ?? (this.anchor ? [this.anchor, { x: this.mouse.wx, y: this.mouse.wy }] : null);
+    if (!kind || !raw) return;
+    const make = (r: Pt[]) => planLine(this.world, this.plan, this.rules, kind, this.raised, r, !!this.stroke);
+    this.preview = make(raw);
+    this.buildable = buildablePrefix(raw, make, (bp) => !this.limitReason(bp), this.preview);
+    this.annotatePreview();
+  }
+
+  /** Level limits a line would break: budget, tile allowance, protected trees. */
+  private limitReason(bp: BuildPlan): string | undefined {
+    const lim = this.def.limits?.tiles?.[bp.kind];
+    if (bp.cost > this.def.budget - this.cost()) return 'Not enough budget';
+    if (lim !== undefined && this.tilesUsed(bp.kind) + bp.len > lim + 0.01) return `Only ${lim} tiles of ${bp.kind} allowed`;
+    if (this.def.maxTrees !== undefined && this.treesCut() + bp.natureTrees > this.def.maxTrees) return 'Would cut too many protected trees';
   }
 
   /** Extra validation that depends on level limits; also shows the cursor tip. */
   private annotatePreview() {
-    const bp = this.preview;
+    const bp = this.preview, part = this.buildable;
     if (!bp || !bp.pts.length) { this.hooks.tip(0, 0, null); return; }
-    const remaining = this.def.budget - this.cost();
-    const lim = this.def.limits?.tiles?.[bp.kind];
-    let reason = bp.reasons[0];
-    if (!reason && bp.cost > remaining) reason = 'Not enough budget';
-    if (!reason && lim !== undefined && this.tilesUsed(bp.kind) + bp.len > lim + 0.01) reason = `Only ${lim} tiles of ${bp.kind} allowed`;
-    if (!reason && this.def.maxTrees !== undefined && this.treesCut() + bp.natureTrees > this.def.maxTrees) reason = 'Would cut too many protected trees';
+    const reason = bp.reasons[0] ?? this.limitReason(bp);
     if (reason) { bp.valid = false; if (!bp.reasons.length) bp.reasons.push(reason); }
-    const extra = bp.natureTrees ? ` · ${bp.natureTrees} trees` : '';
-    const html = reason ? `${reason}` : `<span class="cost">$${bp.cost.toLocaleString()}</span> · ${bp.len.toFixed(1)} tiles${extra}`;
+    const sum = (b: BuildPlan) => `<span class="cost">$${b.cost.toLocaleString()}</span> · ${b.len.toFixed(1)} tiles${b.natureTrees ? ` · ${b.natureTrees} trees` : ''}`;
+    let html = sum(bp);
+    if (reason) html = part ? `Builds ${sum(part)}<br>Stops at: ${reason}<br><span class="sub">Let go to build the white part</span>` : reason;
     this.hooks.tip(this.mouse.x, this.mouse.y, html, !!reason);
   }
 
-  private commitPreview(): boolean {
-    const bp = this.preview;
-    if (!bp || !bp.pts.length) return false;
+  /** Build what the preview allows; returns the built plan. */
+  private commitPreview(): BuildPlan | null {
+    const full = this.preview, bp = this.buildable;
+    if (!full || !full.pts.length) return null;
     this.annotatePreview();
-    if (!bp.valid) {
+    if (!bp) {
       sfx('invalid');
-      this.hooks.toast(bp.reasons[0] ?? (bp.cost > this.def.budget - this.cost() ? 'Not enough budget' : 'Cannot build here'), 'bad');
-      return false;
+      this.hooks.toast(full.reasons[0] ?? 'Cannot build here', 'bad');
+      return null;
     }
+    if (bp !== full) this.hooks.toast(`Built ${bp.len.toFixed(1)} tiles. Draw from the end to carry on.`);
     this.snapshot();
     commitLine(this.plan, bp);
     tidy(this.world, this.plan);
     this.afterEdit();
     sfx('place');
     for (let i = 0; i < bp.pts.length; i += 4) this.particles.push({ x: bp.pts[i].x, y: bp.pts[i].y, h: bp.pts[i].h, t: -i * 0.004, kind: 'puff' });
-    return true;
+    return bp;
   }
 
   private placeStopTool(kind: StopKind) {
@@ -407,8 +416,8 @@ export class Game {
       if (this.anchor) {
         // second click of click-to-click mode commits and chains
         this.refreshPreview();
-        const end = this.preview?.pts[this.preview.pts.length - 1];
-        if (this.commitPreview() && end) this.anchor = { x: end.x, y: end.y };
+        const built = this.commitPreview();
+        if (built) { const end = built.pts[built.pts.length - 1]; this.anchor = { x: end.x, y: end.y }; }
         this.refreshPreview();
         return;
       }
@@ -435,9 +444,7 @@ export class Game {
       const st = this.stroke as any;
       if (!st.moved && Math.hypot(e.clientX - st.sx, e.clientY - st.sy) > 6) st.moved = true;
       if (st.moved) {
-        const last = this.stroke[this.stroke.length - 1];
-        const p = { x: this.mouse.wx, y: this.mouse.wy };
-        if (Math.hypot(p.x - last.x, p.y - last.y) > 0.12) this.stroke.push(p);
+        extendStroke(this.stroke, { x: this.mouse.wx, y: this.mouse.wy });
         if (e.shiftKey) this.stroke.splice(1, this.stroke.length - 2);
         this.refreshPreview();
       }
@@ -462,6 +469,7 @@ export class Game {
       this.commitPreview();
       this.stroke = null;
       this.preview = null;
+      this.buildable = null;
       this.hooks.tip(0, 0, null);
     }
   }
@@ -615,7 +623,7 @@ export class Game {
     if (this.sim) {
       for (const v of this.sim.cars) {
         const [sx, sy] = toScreen(P, v.x, v.y, LAND_H + v.h);
-        dyn.push({ key: v.x + v.y + (v.h > 0.3 ? 0.5 : v.h > 0.05 ? 0.47 : 0), spr: vs.cars[v.color % vs.cars.length].dirs[dirIndex(v.ang)], x: sx, y: sy });
+        dyn.push({ key: this.r.onDeck(v.x, v.y, v.h, v.x + v.y + (v.h > 0.3 ? 0.5 : v.h > 0.05 ? 0.47 : 0)), spr: vs.cars[v.color % vs.cars.length].dirs[dirIndex(v.ang)], x: sx, y: sy });
       }
       for (const run of this.sim.runs) for (const v of run.vehicles) {
         if (!v.alive) continue;
@@ -636,9 +644,9 @@ export class Game {
             const off = c * 1.38;
             const cx = v.x - Math.cos(v.ang) * off, cy = v.y - Math.sin(v.ang) * off;
             const [tx, ty] = toScreen(P, cx, cy, LAND_H + v.h);
-            dyn.push({ key: this.underRoof(cx, cy, v.h) ?? cx + cy + (v.h > 0.3 ? 0.5 : 0) + 0.01, spr: set.dirs[dirIndex(v.ang)], x: tx, y: ty });
+            dyn.push({ key: this.underRoof(cx, cy, v.h) ?? this.r.onDeck(cx, cy, v.h, cx + cy + (v.h > 0.3 ? 0.5 : 0) + 0.01), spr: set.dirs[dirIndex(v.ang)], x: tx, y: ty });
           }
-        } else dyn.push({ key, spr: set.dirs[dirIndex(v.ang)], x: sx, y: sy });
+        } else dyn.push({ key: v.type === 'plane' ? key : this.r.onDeck(v.x, v.y, v.h, key), spr: set.dirs[dirIndex(v.ang)], x: sx, y: sy });
       }
     }
     const { buf, n } = this.peopleBuffer();
@@ -675,7 +683,7 @@ export class Game {
       } else continue;
       const [sx, sy] = toScreen(P, x, y, LAND_H + h);
       const o = n * 6;
-      this.pbuf[o] = sx; this.pbuf[o + 1] = sy; this.pbuf[o + 2] = x + y + (h > 0.3 ? 0.55 : 0.02);
+      this.pbuf[o] = sx; this.pbuf[o + 1] = sy; this.pbuf[o + 2] = this.r.onDeck(x, y, h, x + y + (h > 0.3 ? 0.55 : 0.02));
       this.pbuf[o + 3] = p.color; this.pbuf[o + 4] = p.id; this.pbuf[o + 5] = p.moving ? 1 : 0;
       n++;
     }
@@ -807,21 +815,26 @@ export class Game {
       }
     }
     // preview of the line being drawn
-    const bp = this.preview;
+    const bp = this.preview, part = this.buildable;
     if (bp && bp.pts.length > 1) {
       const hw = HW[bp.kind];
-      for (let pass = 0; pass < 2; pass++) {
+      // white: what gets built on release; red: the rest of the stroke, which is dropped
+      const quad = (a: Pt3, b: Pt3, bad: boolean) => {
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        const nx = -Math.sin(ang) * hw, ny = Math.cos(ang) * hw;
+        const p1 = sp(a.x + nx, a.y + ny, a.h), p2 = sp(b.x + nx, b.y + ny, b.h), p3 = sp(b.x - nx, b.y - ny, b.h), p4 = sp(a.x - nx, a.y - ny, a.h);
+        g.fillStyle = bad ? 'rgba(230,70,60,0.55)' : 'rgba(255,255,255,0.5)';
+        g.beginPath(); g.moveTo(...p1); g.lineTo(...p2); g.lineTo(...p3); g.lineTo(...p4); g.closePath(); g.fill();
+      };
+      if (part) for (let i = 0; i < part.pts.length - 1; i++) quad(part.pts[i], part.pts[i + 1], false);
+      if (part !== bp) {
+        let s = 0;
         for (let i = 0; i < bp.pts.length - 1; i++) {
           const a = bp.pts[i], b = bp.pts[i + 1];
-          const bad = bp.bad[i] || bp.bad[i + 1] || !bp.valid && !bp.bad.some(Boolean);
-          if (pass === 0 && bad) continue;
-          if (pass === 1 && !bad) continue;
-          const ang = Math.atan2(b.y - a.y, b.x - a.x);
-          const nx = -Math.sin(ang) * hw, ny = Math.cos(ang) * hw;
-          const p1 = sp(a.x + nx, a.y + ny, a.h), p2 = sp(b.x + nx, b.y + ny, b.h), p3 = sp(b.x - nx, b.y - ny, b.h), p4 = sp(a.x - nx, a.y - ny, a.h);
-          g.fillStyle = bad ? 'rgba(230,70,60,0.55)' : 'rgba(255,255,255,0.5)';
-          g.beginPath(); g.moveTo(...p1); g.lineTo(...p2); g.lineTo(...p3); g.lineTo(...p4); g.closePath(); g.fill();
+          s += Math.hypot(b.x - a.x, b.y - a.y);
+          if (!part || s > part.len) quad(a, b, true);
         }
+        if (part) { const e = part.pts[part.pts.length - 1], [x, y] = sp(e.x, e.y, e.h); drawCut(g, Math.round(x), Math.round(y)); }
       }
       // height guide: posts from the ground for raised parts
       g.strokeStyle = 'rgba(255,255,255,0.45)';
@@ -951,6 +964,15 @@ function quant(a: number) {
 
 const STATION_HALF_LEN = 1.25;
 const CAR_HALF_LEN = 0.69;
+
+function drawCut(g: CanvasRenderingContext2D, x: number, y: number) {
+  g.fillStyle = '#b63b33';
+  g.beginPath(); g.arc(x, y, 4.5, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 1.5;
+  g.beginPath(); g.arc(x, y, 4.5, 0, Math.PI * 2); g.moveTo(x - 2, y - 2); g.lineTo(x + 2, y + 2); g.moveTo(x + 2, y - 2); g.lineTo(x - 2, y + 2); g.stroke();
+  g.lineWidth = 1;
+}
 
 function pix(g: CanvasRenderingContext2D, x: number, y: number, rows: string[], col: Record<string, string>) {
   rows.forEach((r, j) => [...r].forEach((c, i) => { if (col[c]) { g.fillStyle = col[c]; g.fillRect(x + i, y + j, 1, 1); } }));

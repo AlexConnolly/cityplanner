@@ -1,6 +1,6 @@
 import { World } from '../sim/world';
 import type { Weather } from '../sim/sim';
-import { T, NetEdge } from '../sim/types';
+import { T, NetEdge, Pt3 } from '../sim/types';
 import { Proj, toScreen, toWorld, LAND_H } from './iso';
 import { GroundScene, Terrain, groundProj, groundSize, renderTerrain, drawGroundLines, drawDriveways, SegIndex, LineStyleCtx, HW } from './ground';
 import { roadJoins } from '../sim/sim';
@@ -64,6 +64,9 @@ export class Renderer {
   weather: Weather = 'clear';
   shadowScene!: GroundScene;
   lampSpots: { x: number; y: number }[] = [];
+  /** Per half-tile cell: depth key and height of the deck covering it, so things on a deck draw after it. */
+  private deckKeyGrid = new Float32Array(0);
+  private deckHGrid = new Float32Array(0);
 
   constructor(screen: HTMLCanvasElement) {
     this.screen = screen;
@@ -195,6 +198,8 @@ export class Renderer {
     // decks
     const decks: Drawable[] = [];
     this.lampSpots = [];
+    this.deckKeyGrid = new Float32Array(w.W * w.H * 4).fill(-Infinity);
+    this.deckHGrid = new Float32Array(w.W * w.H * 4);
     for (const e of edges) this.bakeEdgeDecks(e, decks);
     for (const e of edges) this.collectLamps(e);
     decks.sort((a, b) => a.key - b.key);
@@ -208,8 +213,9 @@ export class Renderer {
       if (e.pts[i].h < 0.02 && e.pts[i + 1].h < 0.02) { i++; continue; }
       const start = i;
       let end = i;
-      while (end < n - 1 && end - start < 6 && (e.pts[end].h >= 0.02 || e.pts[end + 1].h >= 0.02)) end++;
+      while (end < n - 1 && end - start < 3 && (e.pts[end].h >= 0.02 || e.pts[end + 1].h >= 0.02)) end++;
       const ch = bakeDeck(e, start, end, this.P);
+      if (ch) for (let k = start; k <= end; k++) this.markDeck(e.pts[k], HW[e.kind] + 0.25, ch.key);
       if (ch) out.push({ key: ch.key, img: ch.canvas, glow: null, sx: ch.sx, sy: ch.sy, srcX: 0, srcW: ch.canvas.width, h: ch.canvas.height });
       i = end;
     }
@@ -225,6 +231,24 @@ export class Renderer {
       const [sx, sy] = toScreen(this.P, p.x, p.y, LAND_H + p.h);
       out.push({ key: p.x + p.y + 0.05, img, glow: null, sx: Math.round(sx - 2), sy: Math.round(sy + 2), srcX: 0, srcW: img.width, h: img.height });
     }
+  }
+
+  private markDeck(p: Pt3, r: number, key: number) {
+    const gw = this.world.W * 2, gh = this.world.H * 2;
+    for (let cy = Math.max(0, Math.floor((p.y - r) * 2)); cy <= Math.min(gh - 1, Math.floor((p.y + r) * 2)); cy++) {
+      for (let cx = Math.max(0, Math.floor((p.x - r) * 2)); cx <= Math.min(gw - 1, Math.floor((p.x + r) * 2)); cx++) {
+        const k = cy * gw + cx;
+        if (key > this.deckKeyGrid[k]) { this.deckKeyGrid[k] = key; this.deckHGrid[k] = p.h; }
+      }
+    }
+  }
+
+  /** Depth key for something at height h: on a deck it draws just after that deck; under a raised deck it keeps its own key. */
+  onDeck(x: number, y: number, h: number, key: number) {
+    const gw = this.world.W * 2, cx = Math.floor(x * 2), cy = Math.floor(y * 2);
+    if (cx < 0 || cy < 0 || cx >= gw || cy >= this.world.H * 2) return key;
+    const k = cy * gw + cx, dk = this.deckKeyGrid[k];
+    return dk > key && Math.abs(this.deckHGrid[k] - h) < 0.3 ? dk + 0.01 : key;
   }
 
   private collectLamps(e: NetEdge) {

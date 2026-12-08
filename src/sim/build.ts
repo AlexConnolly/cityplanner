@@ -1,7 +1,7 @@
 import { World } from './world';
 import { Plan, Stop, StopKind } from './plan';
 import { LineKind, Pt, Pt3, T, HW, RAISED_H, BRIDGE_H, RAMP_LEN, NetEdge, Zone } from './types';
-import { simplify, splineResample, segX, cumulative, dist, SAMPLE } from './geom';
+import { simplify, splineResample, resample, segX, cumulative, dist, SAMPLE } from './geom';
 import { SegIndex } from './segindex';
 import { clamp, smooth } from '../util';
 
@@ -82,7 +82,53 @@ export function snapPoint(plan: Plan, kind: LineKind, p: Pt, h: number | null): 
 }
 
 /** Turn a raw stroke into a validated build plan. */
-export function planLine(world: World, plan: Plan, rules: BuildRules, kind: LineKind, raised: boolean, raw: Pt[]): BuildPlan {
+/** Add a pointer position to a stroke being drawn. Coming back near an earlier part of it trims the stroke there instead. */
+export function extendStroke(stroke: Pt[], p: Pt) {
+  const last = stroke[stroke.length - 1];
+  if (dist(p, last) <= 0.12) return;
+  let walked = 0;
+  for (let i = stroke.length - 2; i >= 0; i--) {
+    walked += dist(stroke[i], stroke[i + 1]);
+    const d = dist(stroke[i], p);
+    if (d < 0.35 && walked > d + 0.6) { stroke.length = i + 1; return; }
+  }
+  stroke.push(p);
+}
+
+/** The longest start of a stroke that can be built: the whole line when it is fine, else cut back to before its first problem. */
+export function buildablePrefix(raw: Pt[], make: (raw: Pt[]) => BuildPlan, ok: (bp: BuildPlan) => boolean, full = make(raw)): BuildPlan | null {
+  if (!full.pts.length) return null;
+  if (full.valid && ok(full)) return full;
+  const rc = cumulative(raw), rawLen = rc[rc.length - 1];
+  const firstBad = full.bad.indexOf(true);
+  let s = firstBad > 0 ? cumulative(full.pts)[firstBad] - SAMPLE : firstBad === 0 ? 0 : full.len;
+  for (let k = 0; k < 24 && s > 0.6; k++, s -= Math.max(0.4, s / 12)) {
+    const bp = make(cutStroke(raw, rc, (s / full.len) * rawLen));
+    if (bp.valid && ok(bp)) return bp;
+  }
+  return null;
+}
+
+function cutStroke(raw: Pt[], cum: number[], s: number): Pt[] {
+  let i = 1;
+  while (i < raw.length - 1 && cum[i] < s) i++;
+  const t = clamp((s - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), 0, 1);
+  return [...raw.slice(0, i), { x: raw[i - 1].x + (raw[i].x - raw[i - 1].x) * t, y: raw[i - 1].y + (raw[i].y - raw[i - 1].y) * t }];
+}
+
+/** Even out a hand-drawn polyline so corners become curves of about a tile radius; keeps both ends. */
+function roundCorners(p: Pt[]): Pt[] {
+  const q = resample(p, SAMPLE);
+  for (let k = 0; k < 24; k++) {
+    for (let i = 1; i < q.length - 1; i++) {
+      q[i] = { x: (q[i - 1].x + q[i].x * 2 + q[i + 1].x) / 4, y: (q[i - 1].y + q[i].y * 2 + q[i + 1].y) / 4 };
+    }
+  }
+  return q;
+}
+
+/** round: smooth the corners of a hand-drawn stroke. */
+export function planLine(world: World, plan: Plan, rules: BuildRules, kind: LineKind, raised: boolean, raw: Pt[], round = false): BuildPlan {
   const H = raised ? RAISED_H : 0;
   const reasons = new Set<string>();
   let ctrl = simplify(raw, 0.3);
@@ -95,6 +141,7 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
     return emptyPlan(kind, raised);
   }
   ctrl = dedupe(ctrl);
+  if (round) ctrl = roundCorners(ctrl);
   const p2 = splineResample(ctrl, SAMPLE);
   const cum = cumulative(p2);
   const L = cum[cum.length - 1];
