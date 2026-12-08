@@ -42,7 +42,7 @@ export interface NetEdge {
   locked?: boolean; // part of the existing city: cannot be removed, costs nothing
 }
 
-export type BuildingKind = 'house' | 'terrace' | 'apartment' | 'office' | 'tower' | 'shop' | 'deco';
+export type BuildingKind = 'house' | 'terrace' | 'apartment' | 'office' | 'tower' | 'shop' | 'deco' | 'arena';
 
 export interface Building {
   id: number;

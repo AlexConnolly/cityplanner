@@ -9,6 +9,8 @@ import { rng } from '../util';
 export const DT = 1 / 60; // minutes per step
 export const DEADLINE = 90; // 6:30pm
 export const END_TIME = 90.01;
+export const SHOW_TIME = 60; // 6:00pm: fans must be at the arena
+export const FAN_SPREAD = 30;
 
 export type Weather = 'clear' | 'rain' | 'snow' | 'fog';
 
@@ -20,6 +22,7 @@ export interface SimConfig {
   seed: number;
   departSpread: number; // minutes over which offices empty
   events?: { at: number; office: number; workers: number }[];
+  fans?: number; // people who drive from the homes to the arena
 }
 
 export const VEH = {
@@ -50,6 +53,7 @@ export interface Person {
   home: Building;
   drives: boolean;
   depart: number;
+  due: number;
   state: PState;
   legs: Leg[];
   leg: number;
@@ -138,7 +142,7 @@ export class Sim {
   private exitBlame = new Map<number, { key: number; t: number }>(); // office id -> what last held its car park queue
   private boxes = new Map<number, Move[]>(); // junction node -> movements still in the box
   stopWait = new Map<number, Person[]>();
-  access = new Map<number, EdgePos | null>();
+  access = new Map<number, EdgePos[]>(); // building id -> every road its cars may arrive by
   exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
   co2 = 0;
   vid = 1;
@@ -157,8 +161,8 @@ export class Sim {
     this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
     this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
     for (const b of world.buildings) {
-      this.access.set(b.id, this.findAccess(b));
-      if (b.workers > 0 || cfg.events?.some((e) => world.buildings[e.office] === b)) this.exits.set(b.id, buildingAccesses(plan, b));
+      this.access.set(b.id, buildingAccesses(plan, b));
+      if (b.workers > 0 || (cfg.fans && b.residents > 0) || cfg.events?.some((e) => world.buildings[e.office] === b)) this.exits.set(b.id, buildingAccesses(plan, b));
     }
     this.setupLines();
     this.spawnPeople();
@@ -166,21 +170,17 @@ export class Sim {
 
   // ---------------------------------------------------------------- setup
 
-  private findAccess(b: Building): EdgePos | null {
-    return buildingAccess(this.plan, b);
-  }
-
   private spawnPeople() {
     let id = 0;
     for (const c of commuters(this.world, this.cfg)) {
-      const depart = c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
-      this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart));
+      const depart = c.fan ? (c.k / this.cfg.fans!) * FAN_SPREAD + this.rnd() * 1.5 : c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
+      this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart, c.fan ? SHOW_TIME : DEADLINE));
     }
   }
 
-  private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number): Person {
+  private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number, due: number): Person {
     return {
-      id, office, home, drives, depart, state: 'office', legs: [], leg: 0,
+      id, office, home, drives, depart, due, state: 'office', legs: [], leg: 0,
       x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
       waitSince: 0, veh: null, arrived: -1, mode: null, color: Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
     };
@@ -537,13 +537,15 @@ export class Sim {
   // ---------------------------------------------------------------- cars
 
   private carRoutes(p: Person) {
-    const b = this.access.get(p.home.id);
     const out: Route[] = [];
-    if (!b) return out;
     for (const a of this.exits.get(p.office.id) ?? []) {
-      // a closure that reopens before the deadline is waited out, not driven around forever
-      const r = route(this.roads, a, b, (l) => !l.carBan && (!this.roads.closed(l, this.t) || l.closure!.to < DEADLINE));
-      if (r) { r.time += this.closureWait(r); out.push(r); }
+      let best: Route | null = null;
+      for (const b of this.access.get(p.home.id)!) {
+        // a closure that reopens before the deadline is waited out, not driven around forever
+        const r = route(this.roads, a, b, (l) => !l.carBan && (!this.roads.closed(l, this.t) || l.closure!.to < DEADLINE));
+        if (r) { r.time += this.closureWait(r); if (!best || r.time < best.time) best = r; }
+      }
+      if (best) out.push(best);
     }
     return out.sort((x, y) => x.time - y.time);
   }
@@ -748,9 +750,12 @@ export class Sim {
   private reroute(v: Veh, l: Link) {
     const p = (v as any).person as Person | undefined;
     if (!p) return;
-    const b = this.access.get(p.home.id)!;
-    const r = route(this.roads, { e: l.e, s: l.dir === 1 ? l.len - 0.01 : 0.01 }, b, (x) => !x.carBan && !this.roads.closed(x, this.t));
-    if (r && r.links[0] === l) {
+    let r: Route | null = null;
+    for (const b of this.access.get(p.home.id)!) {
+      const c = route(this.roads, { e: l.e, s: l.dir === 1 ? l.len - 0.01 : 0.01 }, b, (x) => !x.carBan && !this.roads.closed(x, this.t));
+      if (c && c.links[0] === l && (!r || c.time < r.time)) r = c;
+    }
+    if (r) {
       v.route = r.links;
       v.ri = 0;
       v.endP = r.endP;
@@ -808,7 +813,7 @@ export class Sim {
     const keys = new Map<number, { min: number; n: number; late: number }>();
     const noway: Person[] = [], long = new Map<'walk' | 'car' | 'transit', Person[]>();
     for (const p of this.people) {
-      if (p.state === 'home' && p.arrived <= DEADLINE) continue;
+      if (p.state === 'home' && p.arrived <= p.due) continue;
       if (p.state === 'stuck') { noway.push(p); continue; }
       let top = 0, topMin = 0;
       for (const [k, m] of p.lost) {
@@ -994,7 +999,7 @@ export class Sim {
     for (const p of this.people) {
       if (p.state === 'home') {
         home++;
-        if (p.arrived > DEADLINE) late++;
+        if (p.arrived > p.due) late++;
         trip += p.arrived - p.depart;
       }
       if (p.state === 'stuck') stuck++;
@@ -1006,7 +1011,7 @@ export class Sim {
   }
 
   onTime() {
-    return this.people.filter((p) => p.state === 'home' && p.arrived <= DEADLINE).length;
+    return this.people.filter((p) => p.state === 'home' && p.arrived <= p.due).length;
   }
 
   /** Run headless to the end. */
@@ -1036,10 +1041,10 @@ export function buildingAccess(plan: Pick<Plan, 'net'>, b: Building): EdgePos | 
   return best;
 }
 
-export interface Commute { office: Building; home: Building; drives: boolean; k: number; ev?: { at: number; workers: number } }
+export interface Commute { office: Building; home: Building; drives: boolean; k: number; ev?: { at: number; workers: number }; fan?: boolean }
 
 /** Who works where, and who drives: carShare of each home's people, spread evenly. Nobody drives to or from a no-car zone. */
-export function commuters(world: World, cfg: Pick<SimConfig, 'carShare' | 'seed' | 'events'>): Commute[] {
+export function commuters(world: World, cfg: Pick<SimConfig, 'carShare' | 'seed' | 'events' | 'fans'>): Commute[] {
   const rnd = rng(cfg.seed);
   const slots: Building[] = [];
   for (const h of world.buildings) for (let i = 0; i < h.residents; i++) slots.push(h);
@@ -1052,6 +1057,8 @@ export function commuters(world: World, cfg: Pick<SimConfig, 'carShare' | 'seed'
   if (slots.length) {
     for (const o of world.buildings) for (let k = 0; k < o.workers; k++) out.push({ office: o, home: slots[si++ % slots.length], drives: false, k });
     for (const ev of cfg.events ?? []) for (let k = 0; k < ev.workers; k++) out.push({ office: world.buildings[ev.office], home: slots[si++ % slots.length], drives: false, k, ev });
+    const arena = world.buildings.find((b) => b.kind === 'arena');
+    if (arena) for (let k = 0; k < (cfg.fans ?? 0); k++) out.push({ office: slots[si++ % slots.length], home: arena, drives: false, k, fan: true });
   }
   const noCar = (b: Building) => world.zones.some((z) => z.rule === 'noCars' && b.door.x >= z.x0 && b.door.x < z.x1 && b.door.y >= z.y0 && b.door.y < z.y1);
   let acc = 0.5;
