@@ -3,7 +3,7 @@ import { toScreen, LAND_H } from '../render/iso';
 import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
-import { Pt, Pt3, HW, LineKind, RAISED_H } from '../sim/types';
+import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule } from '../sim/types';
 import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy } from '../sim/build';
 import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
@@ -615,7 +615,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => this.zoneLabels(sc, toPx));
   }
 
   private inTunnel(v: { link: { e: { tunnel?: boolean[]; pts: Pt3[]; len: number }; dir: number; len: number } | null; p: number }) {
@@ -859,9 +859,25 @@ export class Game {
     }
   }
 
+  private zoneLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) {
+    if (this.phase !== 'build') return;
+    const dpr = this.r.dpr;
+    sc.font = `900 ${Math.round(11 * dpr)}px Nunito`;
+    sc.textBaseline = 'middle';
+    for (const z of this.world.zones) {
+      const t = ZONE_LABEL[z.rule];
+      const [x, y] = toPx(z.x0 + 0.2, z.y0 + 0.2);
+      const w = sc.measureText(t).width + 12 * dpr, h = 18 * dpr;
+      sc.fillStyle = `rgb(${ZONE_COL[z.rule]})`;
+      sc.beginPath(); sc.roundRect(Math.round(x - w / 2), Math.round(y), w, h, 9 * dpr); sc.fill();
+      sc.fillStyle = '#fff';
+      sc.fillText(t, Math.round(x - w / 2 + 6 * dpr), Math.round(y + h / 2 + dpr));
+    }
+  }
+
   private drawZone(g: CanvasRenderingContext2D, sp: (x: number, y: number, h?: number) => [number, number], z: { rule: string; x0: number; y0: number; x1: number; y1: number; from?: number; to?: number }) {
     const pts = [sp(z.x0, z.y0), sp(z.x1, z.y0), sp(z.x1, z.y1), sp(z.x0, z.y1)];
-    const col = z.rule === 'noCars' ? [80, 160, 255] : z.rule === 'noRaised' ? [180, 120, 255] : z.rule === 'nature' ? [60, 200, 120] : z.rule === 'closure' ? [255, 150, 40] : [230, 80, 70];
+    const col = ZONE_COL[z.rule as ZoneRule];
     const active = z.rule !== 'closure' || !this.sim || (this.sim.t >= (z.from ?? 0) && this.sim.t < (z.to ?? 999));
     g.fillStyle = `rgba(${col},${this.phase === 'build' ? 0.16 : active ? 0.12 : 0.04})`;
     g.strokeStyle = `rgba(${col},${active ? 0.9 : 0.35})`;
@@ -870,6 +886,9 @@ export class Game {
     g.setLineDash([]);
   }
 }
+
+const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60] };
+const ZONE_LABEL: Record<ZoneRule, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', closure: 'Roadworks', noBuild: 'No building' };
 
 function isLoop(run: LineRun) {
   const s = run.line.stops;

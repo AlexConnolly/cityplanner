@@ -481,6 +481,7 @@ export class App {
       if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roadworks close the orange area from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to ?? 90)} PM</li>`);
       if (z.rule === 'noCars') rules.push(`<li>${ic('car', '#3b82f6')} No cars in the blue zone (buses allowed)</li>`);
       if (z.rule === 'noRaised') rules.push(`<li>${ic('warn', '#7c4dff')} No raised structures in the purple zone</li>`);
+      if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised or in a tunnel</li>`);
       if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
     }
     for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);

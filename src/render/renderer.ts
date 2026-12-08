@@ -261,8 +261,9 @@ export class Renderer {
   /**
    * Render a frame.
    * tod: minutes after 17:00. dyn: dynamic sprites. overlay: drawn in buffer space after objects.
+   * labels: drawn on the screen canvas at full resolution; toPx maps buffer world coords to screen pixels.
    */
-  frame(tod: number, time: number, dyn: DynSprite[], people: Float32Array, peopleCount: number, overlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void) {
+  frame(tod: number, time: number, dyn: DynSprite[], people: Float32Array, peopleCount: number, overlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void, labels?: (sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) => void) {
     const s = this.scale();
     const sw = this.screen.width, sh = this.screen.height;
     const bw = Math.ceil(sw / s) + 2, bh = Math.ceil(sh / s) + 2;
@@ -322,6 +323,7 @@ export class Renderer {
     const sc = this.sctx;
     sc.imageSmoothingEnabled = false;
     sc.drawImage(this.buf, 0, 0, bw, bh, -fx, -fy, bw * s, bh * s);
+    if (labels) labels(sc, (x, y) => { const [a, b] = toScreen(this.P, x, y, LAND_H); return [(a - vx) * s, (b - vy) * s]; });
   }
 
   /** Rain streaks, snowflakes or fog haze in buffer pixels, anchored to the world so they pan with it. */
