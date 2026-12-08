@@ -344,7 +344,7 @@ export class App {
           <div class="extra"></div></div>
         <button class="btn icon-btn" data-a="menu" title="Menu (Esc)">${pixImg('gear', '#24324a', 4)}</button>
       </div>
-      <div id="side"><div class="panel lines hidden"></div><div class="panel undo"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', '#24324a', 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', '#24324a', 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', '#24324a', 3)}</button></div></div>
+      <div id="side"><div class="panel lines hidden"></div><div class="panel undo"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', '#24324a', 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', '#24324a', 3)}</button><button data-a="clear" title="Clear design (undo brings it back)">${pixImg('bin', '#24324a', 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', '#24324a', 3)}</button></div></div>
       <div id="toolbar"></div>
       <div id="go"></div>
       ${save.settings.showFps ? '<div id="fps" style="position:fixed;left:8px;top:110px;color:#fff;font-weight:800;text-shadow:0 1px 2px #000"></div>' : ''}`;
@@ -352,6 +352,7 @@ export class App {
     ui.querySelector('[data-a=menu]')!.addEventListener('click', () => this.pauseMenu());
     ui.querySelector('[data-a=undo]')!.addEventListener('click', () => g.undo());
     ui.querySelector('[data-a=redo]')!.addEventListener('click', () => g.redo());
+    ui.querySelector('[data-a=clear]')!.addEventListener('click', () => g.clear());
     ui.querySelector('[data-a=info]')!.addEventListener('click', () => this.briefing(def));
     this.bindButtons(ui.querySelector('#hud-top') as HTMLElement);
     this.refreshHud();

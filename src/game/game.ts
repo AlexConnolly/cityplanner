@@ -221,6 +221,15 @@ export class Game {
     this.afterEdit();
     sfx('undo');
   }
+  /** Back to the level as it starts, as one undo step. */
+  clear() {
+    if (this.phase !== 'build' || this.cost() === 0) return;
+    this.snapshot();
+    this.plan = new Plan();
+    if (this.def.prebuilt) applySteps(this.world, this.plan, this.def, this.def.prebuilt, true);
+    this.afterEdit();
+    sfx('undo');
+  }
   redo() {
     if (this.phase !== 'build' || !this.redoStack.length) return;
     this.undoStack.push(this.plan);
