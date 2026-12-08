@@ -720,7 +720,7 @@ const PERSON_WORD = (n: number) => `${n} ${n === 1 ? 'person was' : 'people were
 function causeText(c: LostCause, g: Game): [string, string] {
   const late = PERSON_WORD(c.late), m = `${Math.max(1, Math.round(c.minutes))} min`;
   switch (c.kind) {
-    case 'junction': return ['Junction jammed', `${late}. Cars queued here about ${m}.`];
+    case 'junction': return ['Junction jammed', `${late}. Crossing traffic takes turns here, so cars queued about ${m}. A raised road skips the junction.`];
     case 'cross': return ['Walkers crossing held the traffic', `${late}. Cars waited about ${m} for the crowd to cross.`];
     case 'closure': return ['Road closed', `${late}. They were held about ${m} at the closure.`];
     case 'jam': return ['Traffic queued on this road', `${late}. They sat in the queue about ${m}.`];

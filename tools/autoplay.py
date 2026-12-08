@@ -39,6 +39,17 @@ async def play(b, lvl):
         await pg.mouse.move(x, y); await pg.wait_for_timeout(40)
         await pg.mouse.click(x, y); await pg.wait_for_timeout(90)
 
+    async def drag(pts):
+        # a raised road drawn click by click ramps down at every click, so draw it in one stroke like a player would
+        cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+        await pg.evaluate(f"(() => {{ const g = app.game; g.camTarget = {{ ...g.camTarget, x: {cx}, y: {cy} }}; }})()")
+        await pg.wait_for_function("(() => { const g = app.game, c = app.r.cam; return Math.hypot(c.x - g.camTarget.x, c.y - g.camTarget.y) < 0.005; })()", polling=50)
+        scr = [await pg.evaluate(f"app.r.worldToScreen({x},{y})") for x, y in pts]
+        await pg.mouse.move(*scr[0]); await pg.mouse.down()
+        for (x0, y0), (x1, y1) in zip(scr, scr[1:]):
+            for k in range(1, 13): await pg.mouse.move(x0 + (x1 - x0) * k / 12, y0 + (y1 - y0) * k / 12)
+        await pg.mouse.up(); await pg.wait_for_timeout(120)
+
     async def tool(t):
         await pg.keyboard.press(str(avail.index(t) + 1)); await pg.wait_for_timeout(60)
 
@@ -48,8 +59,10 @@ async def play(b, lvl):
                 await tool(st["draw"])
                 if bool(st.get("raised")) != await pg.evaluate("app.game.raised"):
                     await pg.keyboard.press("q"); await pg.wait_for_timeout(60)
-                for p in st["pts"]: await click(*p)
-                await pg.keyboard.press("Escape"); await pg.wait_for_timeout(60)
+                if st.get("raised") and len(st["pts"]) > 2: await drag(st["pts"])
+                else:
+                    for p in st["pts"]: await click(*p)
+                    await pg.keyboard.press("Escape"); await pg.wait_for_timeout(60)
             elif "stop" in st:
                 await tool(st["stop"]); await click(*st["at"])
             else:

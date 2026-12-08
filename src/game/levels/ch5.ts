@@ -1,5 +1,5 @@
 import { LevelDef } from '../level';
-import { MapB, street } from './mapgen';
+import { MapB, street, avenue } from './mapgen';
 
 const L41 = new MapB(46, 26, 41).line([[19, -1], [20, 13], [18.5, 27]], 2.4, '~', 0.5).blob(12, 24, 4, 1.4, 'f').blob(36, 1.5, 4, 1.1, 'p').rows();
 const L42 = (() => {
@@ -29,8 +29,8 @@ const L46 = (() => {
   return m.rows();
 })();
 const L47 = (() => {
-  const m = new MapB(52, 28, 47).line([[14, -1], [13.5, 14], [14.5, 29]], 2.4, '~', 0.5);
-  m.rect(23, 0, 29, 28, 'f').blob(40, 13.5, 3, 1.4, 'p');
+  const m = new MapB(46, 30, 47).rect(0, 0, 46, 30, '^').line([[-1, 15], [47, 15]], 6, '.', 0.3).line([[23, -1], [23, 31]], 6, '.', 0.3);
+  m.rect(0, 0, 10, 30, '.').rect(36, 0, 46, 30, '.').blob(5, 25, 3.5, 2, 'f').blob(41, 4, 3, 1.6, 'f').blob(6, 4, 2.4, 1.3, 'p');
   return m.rows();
 })();
 const L48 = (() => {
@@ -229,35 +229,32 @@ export const CH5: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 47, chapter: 5, name: 'Cars Only Megacity',
-    blurb: 'Four hundred drivers, three towers and a protected forest right through the middle of town. No buses, no trains. Just very good roads.',
+    id: 47, chapter: 5, name: 'Flyover',
+    blurb: 'Two business parks in two valleys, and one crossroads where the valleys meet. Everyone wants to go straight on.',
     map: L47,
-    zones: [{ rule: 'nature', x0: 23, y0: 0, x1: 29, y1: 28 }],
     buildings: [
-      ['tower', 3, 4, 2, 2, 140], ['tower', 3, 12.5, 2, 2, 140], ['tower', 3, 21, 2, 2, 140],
-      ...street('apartment', 33, 5, 4, 3, 18, 2, 2), ...street('apartment', 33, 14, 4, 3, 17, 2, 2), ...street('apartment', 33, 23, 4, 3, 18, 2, 2),
+      ['tower', 2, 12.6, 2, 2, 85], ['tower', 5.5, 12.6, 2, 2, 85],
+      ['tower', 20.4, 1, 2, 2, 85], ['tower', 20.4, 4.5, 2, 2, 85],
+      ...street('apartment', 37, 15, 3, 2.9, 29, 2, 2),
+      ...avenue('apartment', 23, 19.3, 3, 3.4, 28, 2, 2),
     ],
-    budget: 520000, star2: 430000, star3: 382000,
-    tools: ['road', 'highway', 'erase'],
+    budget: 170000, star2: 140000, star3: 115000,
+    tools: ['road', 'erase'],
     features: ['raised'],
     carShare: 1,
-    hints: ['Raised highways fly over the forest.', 'Every tower needs more than one way out.'],
+    departSpread: 16,
+    hints: ['Cars crossing each other take turns at a junction.', 'A raised road passes over without a junction.'],
+    newThings: ['Junctions: cars crossing each other take turns'],
     solution: [
-      { draw: 'road', pts: [[6, 2], [6, 26]] },
-      { draw: 'road', pts: [[1.8, 2], [1.8, 26]] },
-      { draw: 'road', pts: [[1.8, 2], [6, 2]] },
-      { draw: 'road', pts: [[1.8, 26], [6, 26]] },
-      { draw: 'highway', pts: [[6, 9.5], [31, 9.5]], raised: true },
-      { draw: 'highway', pts: [[6, 18.5], [31, 18.5]], raised: true },
-      { draw: 'road', pts: [[31, 5], [31, 23]] },
-      { draw: 'road', pts: [[31, 5], [46.5, 5]] },
-      { draw: 'road', pts: [[31, 14], [46.5, 14]] },
-      { draw: 'road', pts: [[31, 23], [46.5, 23]] },
-      { draw: 'road', pts: [[31, 9.5], [46.5, 9.5]] },
-      { draw: 'road', pts: [[31, 18.5], [46.5, 18.5]] },
-      { draw: 'road', pts: [[46.5, 5], [46.5, 23]] },
+      { draw: 'road', pts: [[1, 15], [45.5, 15]] },
+      { draw: 'road', pts: [[23, 0.6], [23, 29.5]] },
+      { draw: 'road', pts: [[11, 15], [13.5, 12.6], [32.5, 12.6], [35, 15]], raised: true },
     ],
-    traps: [[]],
+    traps: [[
+      { draw: 'road', pts: [[1, 15], [45.5, 15]] },
+      { draw: 'road', pts: [[23, 0.6], [23, 29.5]] },
+    ]],
+    trapWhy: ['junction'],
   },
   {
     id: 48, chapter: 5, name: 'Stormy Rush',
