@@ -73,6 +73,9 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .level-chip .lv-num { font-family: 'Nunito'; font-weight: 900; font-size: 12px; color: var(--accent-ink); letter-spacing: 0.08em; text-transform: uppercase; }
 .level-chip .lv-name { font-family: 'Pix'; font-size: 27px; line-height: 1; }
 .level-chip .lv-goal { font-size: 14px; color: var(--ink-soft); font-weight: 700; }
+.level-chip .lv-join { display: flex; align-items: center; gap: 8px; align-self: stretch; margin-top: 6px; padding-top: 8px; border-top: 2px solid var(--line); font-size: 14px; font-weight: 800; }
+.level-chip .lv-join b { font-size: 17px; }
+.level-chip .lv-join .pin { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; box-sizing: border-box; border-radius: 7px; background: var(--accent); border: 2px solid var(--ink); }
 .spacer { flex: 1; }
 .clock { min-width: 230px; flex-direction: column; align-items: stretch; gap: 6px; }
 .clock .row { display: flex; justify-content: space-between; align-items: baseline; }

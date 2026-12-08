@@ -2,7 +2,8 @@ import { World } from '../sim/world';
 import type { Weather } from '../sim/sim';
 import { T, NetEdge } from '../sim/types';
 import { Proj, toScreen, toWorld, LAND_H } from './iso';
-import { GroundScene, Terrain, groundProj, groundSize, renderTerrain, drawGroundLines, SegIndex, LineStyleCtx, HW } from './ground';
+import { GroundScene, Terrain, groundProj, groundSize, renderTerrain, drawGroundLines, drawDriveways, SegIndex, LineStyleCtx, HW } from './ground';
+import { roadJoins } from '../sim/sim';
 import { bakeDeck, pillarSprite } from './deck';
 import { clearedTrees } from '../sim/build';
 import { buildingSprite, treeSprite, mountainSprite, propSprite } from './sprites';
@@ -184,6 +185,12 @@ export class Renderer {
       this.rebuildStatics();
     }
     drawGroundLines(this.shadowScene, this.terrainImg, this.lineImg, groundIdx, ctx, 0, 0, this.lineImg.width, this.lineImg.height);
+    const drives = roadJoins(w, w, 1).flatMap(({ b, at }) => {
+      if (!at) return [];
+      const a = { x: Math.min(Math.max(at.x, b.x), b.x + b.w), y: Math.min(Math.max(at.y, b.y), b.y + b.d) };
+      return Math.hypot(at.x - a.x, at.y - a.y) > 0.3 ? [{ a, b: at }] : [];
+    });
+    drawDriveways(this.shadowScene, this.terrainImg, this.lineImg, drives);
     this.gctxGround.putImageData(this.lineImg, 0, 0);
     // decks
     const decks: Drawable[] = [];

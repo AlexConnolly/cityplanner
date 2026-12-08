@@ -332,7 +332,7 @@ export class App {
     const ui = this.ui;
     ui.innerHTML = `
       <div id="hud-top">
-        <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM</div></div>
+        <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM</div><div class="lv-join hidden"></div></div>
         <div class="spacer"></div>
         <div class="panel chip clock"><div class="row"><div class="time"></div><div class="home"></div></div><div class="bar"><div class="fill t"></div></div><div class="bar"><div class="fill home h"></div></div></div>
         <div class="panel chip budget"><div class="row"><div class="spent"></div><div class="of">of ${fmtMoney(def.budget)}</div></div>
@@ -369,6 +369,11 @@ export class App {
     if (spent) spent.textContent = fmtMoney(cost);
     const bf = q('.budget .fill.b');
     if (bf) { bf.style.width = `${Math.min(100, (cost / def.budget) * 100)}%`; bf.classList.toggle('over', cost > def.budget); }
+    const join = q('.level-chip .lv-join'), js = g.joinStats();
+    if (join) {
+      join.classList.toggle('hidden', !js);
+      if (js) join.innerHTML = `<span class="pin">${pixImg('car', '#24324a', 2)}</span><span><b>${js.n}/${js.m}</b> buildings on a road</span>`;
+    }
     const extra = q('.budget .extra');
     if (extra) {
       const parts: string[] = [];

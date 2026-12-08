@@ -1,8 +1,8 @@
-import { T, NetEdge, NetNode, LineKind, HW } from '../sim/types';
+import { T, NetEdge, NetNode, LineKind, HW, Pt } from '../sim/types';
 import { SegIndex, Near, nearest } from '../sim/segindex';
 export { HW, SegIndex, nearest };
 export type { Near };
-import { Proj, toWorld, LAND_H, SHADOW_DX, SHADOW_DY } from './iso';
+import { Proj, toWorld, toScreen, LAND_H, SHADOW_DX, SHADOW_DY } from './iso';
 import { hash2, vnoise } from '../util';
 
 export interface GroundScene {
@@ -307,6 +307,31 @@ function junctionNear(ctx: LineStyleCtx, x: number, y: number) {
     m = Math.min(m, Math.sqrt(dx * dx + dy * dy));
   }
   return m;
+}
+
+/** Paint asphalt driveways onto bare ground only, so roads and paths drawn earlier stay on top. */
+export function drawDriveways(sc: GroundScene, terrainBuf: ImageData, buf: ImageData, drives: { a: Pt; b: Pt }[]) {
+  const P = groundProj(sc.W, sc.H);
+  const bw = buf.width, src = terrainBuf.data, dst = buf.data;
+  for (const { a, b } of drives) {
+    const [ax, ay] = toScreen(P, a.x, a.y, LAND_H), [bx, by] = toScreen(P, b.x, b.y, LAND_H);
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx)) - 6), x1 = Math.min(bw, Math.ceil(Math.max(ax, bx)) + 6);
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by)) - 4), y1 = Math.min(buf.height, Math.ceil(Math.max(ay, by)) + 4);
+    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        const o = (py * bw + px) * 4;
+        if (!src[o + 3] || dst[o] !== src[o] || dst[o + 1] !== src[o + 1] || dst[o + 2] !== src[o + 2]) continue;
+        const [x, y] = toWorld(P, px + 0.5, py + 0.5, LAND_H);
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L2));
+        const d = Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
+        if (d > 0.2) continue;
+        const n = hash2(px, py, 31);
+        const c: C3 = d > 0.15 ? [140, 136, 128] : [80 + n * 8, 82 + n * 8, 90 + n * 8];
+        dst[o] = c[0]; dst[o + 1] = c[1]; dst[o + 2] = c[2];
+      }
+    }
+  }
 }
 
 /** Overlay ground-level lines (and raised-deck shadows) onto a terrain buffer region. */

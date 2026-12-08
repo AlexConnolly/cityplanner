@@ -884,7 +884,7 @@ export class Sim {
 }
 
 /** Road point a building's cars use: nearest ground road within ACCESS_R of the footprint. */
-export function buildingAccess(plan: Plan, b: Building): EdgePos | null {
+export function buildingAccess(plan: Pick<Plan, 'net'>, b: Building): EdgePos | null {
   let best: EdgePos | null = null, bd = ACCESS_R;
   for (const e of plan.net.edges.values()) {
     if (e.kind !== 'road') continue;
@@ -897,6 +897,15 @@ export function buildingAccess(plan: Plan, b: Building): EdgePos | null {
     }
   }
   return best;
+}
+
+/** Homes and offices car owners use, each with its road join point (null when no ground road is in reach). */
+export function roadJoins(world: World, plan: Pick<Plan, 'net'>, carShare: number): { b: Building; at: Pt | null }[] {
+  if (carShare <= 0) return [];
+  return world.buildings.filter((b) => b.workers || b.residents).map((b) => {
+    const a = buildingAccess(plan, b);
+    return { b, at: a ? sampleAt(a.e.pts, a.e.cum, a.s) : null };
+  });
 }
 
 /** Every road edge within reach of a building (nearest point on each), closest first. */

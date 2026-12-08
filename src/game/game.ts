@@ -3,9 +3,9 @@ import { toScreen, LAND_H } from '../render/iso';
 import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
 import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
-import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule } from '../sim/types';
+import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
 import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
-import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess } from '../sim/sim';
+import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult } from './level';
 export type { RunResult };
@@ -26,7 +26,7 @@ export interface GameHooks {
 const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
 const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path' };
 
-interface Particle { x: number; y: number; h: number; t: number; kind: 'heart' | 'puff' | 'spark'; }
+interface Particle { x: number; y: number; h: number; t: number; kind: 'heart' | 'puff' | 'spark' | 'join'; }
 
 export class Game {
   world: World;
@@ -51,6 +51,7 @@ export class Game {
   hoverBuilding: number = -1;
   runs: LineRun[] = [];
   particles: Particle[] = [];
+  private joins: { b: Building; at: Pt | null }[] = [];
   private acc = 0;
   private lastHome = 0;
   private runsDirty = true;
@@ -75,6 +76,21 @@ export class Game {
     this.tool = def.tools.find((t) => t !== 'erase') ?? 'road';
     this.fitCamera();
     r.networkChanged();
+    this.updateJoins(false);
+  }
+
+  /** Buildings car owners need on a road: joined count and total, or null when no worker owns a car. */
+  joinStats() {
+    return this.joins.length ? { n: this.joins.filter((j) => j.at).length, m: this.joins.length } : null;
+  }
+
+  private updateJoins(celebrate: boolean) {
+    const was = new Set(this.joins.filter((j) => j.at).map((j) => j.b.id));
+    this.joins = roadJoins(this.world, this.plan, this.def.carShare);
+    if (!celebrate) return;
+    const fresh = this.joins.filter((j) => j.at && !was.has(j.b.id));
+    for (const { b } of fresh) this.particles.push({ x: b.door.x, y: b.door.y, h: 1.4, t: 0, kind: 'join' });
+    if (fresh.length) sfx('arrive', { rate: 1.4 });
   }
 
   // ------------------------------------------------------------------ camera
@@ -174,6 +190,7 @@ export class Game {
     this.world.pads = this.r.world.pads = airportPads(this.plan);
     this.r.networkChanged();
     this.runsDirty = true;
+    this.updateJoins(true);
     this.hooks.changed();
   }
 
@@ -687,20 +704,19 @@ export class Game {
         }
       }
     }
-    // building hints during build: connectors to roads
+    // join pins: homes and offices car owners use that no ground road reaches yet
     if (this.phase === 'build') {
-      for (const b of this.world.buildings) {
-        if (!b.workers && !b.residents) continue;
-        const acc = buildingAccess(this.plan, b);
-        const [dx, dy] = sp(b.door.x, b.door.y);
-        if (acc) {
-          const q = acc.e.pts[Math.round((acc.s / acc.e.len) * (acc.e.pts.length - 1))] ?? acc.e.pts[0];
-          const [qx, qy] = sp(q.x, q.y);
-          g.strokeStyle = 'rgba(255,255,255,0.55)';
-          g.setLineDash([2, 2]);
-          g.beginPath(); g.moveTo(dx, dy); g.lineTo(qx, qy); g.stroke();
-          g.setLineDash([]);
-        }
+      const bob = Math.round(Math.sin(this.time * 4) * 1.5);
+      g.fillStyle = '#f28c38';
+      for (const { b, at } of this.joins) {
+        if (at) continue;
+        const [x, y] = sp(b.door.x, b.door.y).map(Math.round);
+        for (let k = 0; k < 48; k++) g.fillRect(Math.round(x + Math.cos(k * 0.1309) * 7), Math.round(y + Math.sin(k * 0.1309) * 3.5), 1, 1);
+      }
+      for (const { b, at } of this.joins) {
+        if (at) continue;
+        const [x, y] = sp(b.door.x, b.door.y, 1.1);
+        pix(g, Math.round(x) - 6, Math.round(y) - 13 + bob, PIN, PIN_COL);
       }
     }
     // line routes
@@ -867,6 +883,7 @@ export class Game {
       const a = clamp(1 - p.t / 1.2, 0, 1);
       g.globalAlpha = a;
       if (p.kind === 'heart') drawHeart(g, Math.round(x), Math.round(y));
+      else if (p.kind === 'join') pix(g, Math.round(x) - 4, Math.round(y) - 4, CHECK, CHECK_COL);
       else if (p.kind === 'puff') { g.fillStyle = '#f4efe6'; const r = 1 + p.t * 5; g.fillRect(Math.round(x - r), Math.round(y - r / 2), Math.round(r * 2), Math.round(r)); }
       else { g.fillStyle = '#fff6c8'; for (let k = 0; k < 6; k++) { const an = k * 1.047 + p.t * 3; g.fillRect(Math.round(x + Math.cos(an) * p.t * 18), Math.round(y + Math.sin(an) * p.t * 9 - 6), 2, 2); } }
       g.globalAlpha = 1;
@@ -913,6 +930,28 @@ function quant(a: number) {
   const n = 16;
   return (Math.round((a / (Math.PI * 2)) * n) / n) * Math.PI * 2;
 }
+
+function pix(g: CanvasRenderingContext2D, x: number, y: number, rows: string[], col: Record<string, string>) {
+  rows.forEach((r, j) => [...r].forEach((c, i) => { if (col[c]) { g.fillStyle = col[c]; g.fillRect(x + i, y + j, 1, 1); } }));
+}
+
+const PIN = [
+  '.kkkkkkkkkk.',
+  'kooooooooook',
+  'koookkkkoook',
+  'kookooookook',
+  'kokkkkkkkkok',
+  'kokkkkkkkkok',
+  'kookkookkook',
+  'kooooooooook',
+  '.kkkkkkkkkk.',
+  '...kkkkkk...',
+  '....kkkk....',
+  '.....kk.....',
+];
+const PIN_COL = { k: '#24324a', o: '#f28c38' };
+const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
+const CHECK_COL = { w: '#ffffff', g: '#26a37a' };
 
 function drawHeart(g: CanvasRenderingContext2D, x: number, y: number) {
   g.fillStyle = '#ff5f7e';
