@@ -73,6 +73,11 @@ export function rulesOf(def: LevelDef): BuildRules {
   return { tunnels: !!def.features?.includes('tunnel'), zones: def.zones ?? [] };
 }
 
+/** Car share used for road join points: none where the player has no road tool to act on them. */
+export function joinShare(def: LevelDef) {
+  return def.tools.includes('road') ? def.carShare : 0;
+}
+
 export function simConfig(def: LevelDef, seed = 1): SimConfig {
   return { carShare: def.carShare, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events };
 }

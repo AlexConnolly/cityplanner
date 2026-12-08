@@ -2,7 +2,6 @@ import './ui/style.css';
 import { App } from './ui/app';
 import { levelById } from './game/levels';
 import { applySteps } from './game/level';
-import { airportPads } from './sim/build';
 
 async function boot() {
   try {
@@ -22,9 +21,7 @@ async function boot() {
     if (q.has('sol')) {
       const g = app.game!;
       applySteps(g.world, g.plan, def, def.solution);
-      g.world.pads = airportPads(g.plan);
-      g.r.networkChanged();
-      g.hooks.changed();
+      g.afterEdit();
       app.closeTopModal();
     }
   }

@@ -7,7 +7,7 @@ import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/type
 import { planLine, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
 import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins } from '../sim/sim';
 import { LinkGraph } from '../sim/links';
-import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult } from './level';
+import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
 export type { RunResult };
 import { sfx } from '../audio';
 import { clamp, fmtTime } from '../util';
@@ -86,7 +86,7 @@ export class Game {
 
   private updateJoins(celebrate: boolean) {
     const was = new Set(this.joins.filter((j) => j.at).map((j) => j.b.id));
-    this.joins = roadJoins(this.world, this.plan, this.def.carShare);
+    this.joins = roadJoins(this.world, this.plan, joinShare(this.def));
     if (!celebrate) return;
     const fresh = this.joins.filter((j) => j.at && !was.has(j.b.id));
     for (const { b } of fresh) this.particles.push({ x: b.door.x, y: b.door.y, h: 1.4, t: 0, kind: 'join' });
@@ -185,7 +185,7 @@ export class Game {
     this.afterEdit();
     sfx('undo', { rate: 1.15 });
   }
-  private afterEdit() {
+  afterEdit() {
     this.world.net = this.r.world.net = this.plan.net;
     this.world.pads = this.r.world.pads = airportPads(this.plan);
     this.r.networkChanged();

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Plan } from '../src/sim/plan';
 import { roadJoins } from '../src/sim/sim';
 import { LEVELS } from '../src/game/levels';
-import { makeWorld as levelWorld, applySteps } from '../src/game/level';
+import { makeWorld as levelWorld, applySteps, joinShare } from '../src/game/level';
 import { makeWorld, office, house, draw } from './helpers';
 
 const MAP = Array.from({ length: 20 }, () => '.'.repeat(30));
@@ -48,10 +48,16 @@ describe('road join points', () => {
     expect(j[0].at).toBeNull();
   });
 
-  it('every car level starts with buildings to join', () => {
-    for (const def of LEVELS.filter((l) => l.carShare > 0 && !l.prebuilt)) {
+  it('shows no join points where the player cannot build roads', () => {
+    const noRoad = LEVELS.filter((l) => l.carShare > 0 && !l.tools.includes('road'));
+    expect(noRoad.map((l) => l.id)).toEqual(expect.arrayContaining([21, 43]));
+    for (const def of noRoad) expect(joinShare(def), `level ${def.id}`).toBe(0);
+  });
+
+  it('every car level with a road tool starts with buildings to join', () => {
+    for (const def of LEVELS.filter((l) => joinShare(l) > 0 && !l.prebuilt)) {
       const world = levelWorld(def);
-      const j = roadJoins(world, new Plan(), def.carShare);
+      const j = roadJoins(world, new Plan(), joinShare(def));
       expect(j.some((x) => x.at === null), `level ${def.id}`).toBe(true);
     }
   });
