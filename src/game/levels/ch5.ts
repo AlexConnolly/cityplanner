@@ -295,10 +295,10 @@ export const CH5: LevelDef[] = [
     hints: ['The gaps do not line up. Weave one line through both.', 'Stations need a straight stretch of track.'],
     solution: [
       { draw: 'rail', pts: [[2, 12.5], [12, 12.5], [13.6, 10.5], [14.8, 8.2], [18, 7.5], [21.2, 8.2], [22.4, 10.5], [24, 12.5], [30, 12.5], [31.4, 14.5], [32, 17.2], [35.5, 18.4], [39.2, 17.2], [39.8, 14.5], [41.5, 12.5], [52, 12.5]] },
-      { stop: 'station', at: [10, 12.5] },
+      { stop: 'station', at: [8, 12.5] },
       { stop: 'station', at: [27, 12.5] },
       { stop: 'station', at: [45, 12.5] },
-      { line: 'train', stops: [[10, 12.5], [27, 12.5], [45, 12.5]], vehicles: 2 },
+      { line: 'train', stops: [[8, 12.5], [27, 12.5], [45, 12.5]], vehicles: 2 },
     ],
     traps: [[]],
   },

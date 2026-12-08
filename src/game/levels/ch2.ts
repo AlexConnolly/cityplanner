@@ -86,7 +86,7 @@ export const CH2: LevelDef[] = [
     map: L14,
     buildings: [['office', 3, 6, 2, 2, 240], ...street('apartment', 30, 8, 4, 2.6, 30, 2, 2)],
     prebuilt: [{ draw: 'road', pts: [[5.6, 8], [41, 8]] }],
-    budget: 30000, star2: 20000, star3: 15500,
+    budget: 30000, star2: 25000, star3: 20000,
     tools: ['bus', 'line', 'erase'],
     limits: { lines: 1 },
     carShare: 0,
@@ -95,7 +95,7 @@ export const CH2: LevelDef[] = [
     solution: [
       { stop: 'bus', at: [7, 8] },
       { stop: 'bus', at: [34, 8] },
-      { line: 'bus', stops: [[7, 8], [34, 8]], vehicles: 3 },
+      { line: 'bus', stops: [[7, 8], [34, 8]], vehicles: 4 },
     ],
     traps: [[
       { stop: 'bus', at: [7, 8] },
@@ -211,7 +211,7 @@ export const CH2: LevelDef[] = [
     map: L19,
     buildings: [['office', 3, 3, 2, 2, 80], ['tower', 6, 13, 3, 3, 0], ...street('house', 30, 5.9, 5, 2.2, 6), ...street('terrace', 28, 16.9, 4, 3, 12, 2, 1)],
     events: [{ at: 20, office: 1, workers: 160 }],
-    budget: 150000, star2: 135000, star3: 120000,
+    budget: 150000, star2: 135000, star3: 122000,
     tools: ['road', 'highway', 'bus', 'line', 'erase'],
     features: ['raised'],
     carShare: 0.4,
@@ -225,7 +225,7 @@ export const CH2: LevelDef[] = [
       { stop: 'bus', at: [8, 16.9] },
       { stop: 'bus', at: [33, 16.9] },
       { stop: 'bus', at: [33, 5.9] },
-      { line: 'bus', stops: [[8, 16.9], [33, 16.9], [33, 5.9]], vehicles: 7 },
+      { line: 'bus', stops: [[8, 16.9], [33, 16.9], [33, 5.9]], vehicles: 8 },
       { line: 'bus', stops: [[5.5, 5.9], [33, 5.9], [33, 16.9]], vehicles: 2 },
     ],
     traps: [[
@@ -262,8 +262,8 @@ export const CH2: LevelDef[] = [
       { stop: 'bus', at: [30, 4.5] },
       { stop: 'bus', at: [42, 13] },
       { stop: 'bus', at: [30, 21.5] },
-      { line: 'bus', stops: [[5.6, 6.6], [5.6, 14.6], [30, 4.5], [42, 13]], vehicles: 4 },
-      { line: 'bus', stops: [[5.6, 14.6], [9, 22], [30, 21.5], [42, 13]], vehicles: 4 },
+      { line: 'bus', stops: [[5.6, 6.6], [5.6, 14.6], [30, 4.5], [42, 13]], vehicles: 5 },
+      { line: 'bus', stops: [[5.6, 14.6], [9, 22], [30, 21.5], [42, 13]], vehicles: 5 },
     ],
   },
 ];

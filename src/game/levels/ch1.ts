@@ -190,7 +190,7 @@ export const CH1: LevelDef[] = [
       ['office', 3, 3, 2, 2, 70], ['office', 9, 7, 2, 2, 70],
       ...street('house', 24, 5, 5, 2.2, 5), ...street('terrace', 25, 17.5, 3, 3, 8, 2, 1), ...street('house', 12.5, 12, 2, 2, 6),
     ],
-    budget: 95000, star2: 75000, star3: 64000,
+    budget: 95000, star2: 75000, star3: 68000,
     tools: ['road', 'path', 'erase'],
     features: ['raised'],
     carShare: 0.7,
@@ -201,6 +201,7 @@ export const CH1: LevelDef[] = [
       { draw: 'road', pts: [[20, 5.4], [21, 17.5]] },
       { draw: 'road', pts: [[21, 17.5], [34.5, 17.5]] },
       { draw: 'road', pts: [[20.6, 12], [11.5, 12]] },
+      { draw: 'path', pts: [[11, 9.3], [16.5, 9.3], [19.5, 13.8], [22, 14.2], [34, 14.2]] },
     ],
   },
 ];
