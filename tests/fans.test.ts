@@ -75,4 +75,17 @@ describe('fans', () => {
     expect(bad.success).toBe(false);
     expect(bad.causes.every((c) => c.fans >= 0 && c.fans <= c.late)).toBe(true);
   });
+
+  it('a later show gives fans until then, and fans stay fans', () => {
+    const w = makeWorld(grass(156, 10));
+    arena(w, 1, 1);
+    for (let i = 0; i < 4; i++) house(w, 150 + i, 3, 10);
+    const p = new Plan();
+    draw(w, p, 'road', [[1, 4.6], [155.5, 4.6]]);
+    const s = new Sim(w, p, { ...cfg, fans: 20, showTime: 90 });
+    s.runToEnd();
+    expect(s.people.every((q) => q.fan && q.due === 90)).toBe(true);
+    expect(s.people.some((q) => q.arrived > SHOW_TIME)).toBe(true);
+    expect(s.onTime()).toBe(s.people.filter((q) => q.state === 'home' && q.arrived <= 90).length);
+  });
 });

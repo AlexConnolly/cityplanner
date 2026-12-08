@@ -336,9 +336,9 @@ export class App {
     const ui = this.ui;
     ui.innerHTML = `
       <div id="hud-top">
-        <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM${def.fans ? `<br>Get ${def.fans} fans to the show by 6:00 PM` : ''}</div><div class="lv-join hidden"></div></div>
+        <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM${def.fans ? `<br>Get ${def.fans} fans to the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` : ''}</div><div class="lv-join hidden"></div></div>
         <div class="spacer"></div>
-        <div class="panel chip clock"><div class="row"><div class="time"></div><div class="counts"><div class="home"></div>${def.fans ? '<div class="fan"></div>' : ''}</div></div><div class="bar"><div class="fill t"></div>${def.fans ? `<div class="mark show" style="left:${(SHOW_TIME / DEADLINE) * 100}%" title="The show starts at 6:00"></div>` : ''}</div><div class="bar"><div class="fill home h"></div></div>${def.fans ? '<div class="bar"><div class="fill fan f"></div></div>' : ''}</div>
+        <div class="panel chip clock"><div class="row"><div class="time"></div><div class="counts"><div class="home"></div>${def.fans ? '<div class="fan"></div>' : ''}</div></div><div class="bar"><div class="fill t"></div>${def.fans && (def.showTime ?? SHOW_TIME) < DEADLINE ? `<div class="mark show" style="left:${((def.showTime ?? SHOW_TIME) / DEADLINE) * 100}%" title="The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)}"></div>` : ''}</div><div class="bar"><div class="fill home h"></div></div>${def.fans ? '<div class="bar"><div class="fill fan f"></div></div>' : ''}</div>
         <div class="panel chip budget"><div class="row"><div class="spent"></div><div class="of">of ${fmtMoney(def.budget)}</div></div>
           <div class="bar"><div class="fill b"></div><div class="mark" style="left:${(def.star3 / def.budget) * 100}%"></div><div class="mark" style="left:${(def.star2 / def.budget) * 100}%"></div></div>
           <div class="stars"><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star3)}</span><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star2)}</span></div>
@@ -493,14 +493,14 @@ export class App {
     const tf = q('.clock .fill.t');
     if (tf) tf.style.width = `${Math.min(100, (t / DEADLINE) * 100)}%`;
     const total = this.workerCount(g.def);
-    const home = g.sim ? g.sim.people.filter((p) => p.state === 'home' && p.due !== SHOW_TIME).length : 0;
+    const home = g.sim ? g.sim.people.filter((p) => p.state === 'home' && !p.fan).length : 0;
     const he = q('.clock .home');
     if (he) he.innerHTML = `${pixImg('person', '#24324a', 3)} ${home}/${total}`;
     const hf = q('.clock .fill.h');
     if (hf) hf.style.width = `${(home / Math.max(1, total)) * 100}%`;
     const fans = g.def.fans;
     if (fans) {
-      const n = g.sim ? g.sim.people.filter((p) => p.state === 'home' && p.due === SHOW_TIME).length : 0;
+      const n = g.sim ? g.sim.people.filter((p) => p.state === 'home' && p.fan).length : 0;
       const fe = q('.clock .fan'), ff = q('.clock .fill.f');
       if (fe) fe.innerHTML = `${pixImg('star', '#8a4fd1', 2)} ${n}/${fans}`;
       if (ff) ff.style.width = `${(n / fans) * 100}%`;
@@ -534,7 +534,7 @@ export class App {
       if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised</li>`);
       if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
     }
-    if (def.fans) rules.push(`<li>${ic('star', '#8a4fd1')} <span><b>${def.fans} fans</b> leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}. The show starts at 6:00 PM.</span></li>`);
+    if (def.fans) rules.push(`<li>${ic('star', '#8a4fd1')} <span><b>${def.fans} fans</b> leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}. The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)} PM.</span></li>`);
     for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);
     if (def.limits?.stops !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.stops} stop${def.limits.stops === 1 ? '' : 's'}</li>`);
     if (def.limits?.lines !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.lines} transit line${def.limits.lines === 1 ? '' : 's'}</li>`);
@@ -608,7 +608,7 @@ export class App {
       const starImg = pixIcon('star', '#f6b93b', 8);
       const goals = [
         { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },
-        ...(r.fans.total ? [{ ok: r.fans.onTime === r.fans.total, t: 'Every fan at the show by 6:00 PM' }] : []),
+        ...(r.fans.total ? [{ ok: r.fans.onTime === r.fans.total, t: `Every fan at the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` }] : []),
         ...(def.maxTrees !== undefined ? [{ ok: r.trees <= def.maxTrees, t: `Cut at most ${def.maxTrees} protected trees (${r.trees})` }] : []),
         ...(def.maxCo2 !== undefined ? [{ ok: r.co2 <= def.maxCo2, t: `Emissions at most ${fmtCo2(def.maxCo2)} (${fmtCo2(r.co2)})` }] : []),
         { ok: r.success && r.cost <= def.star2, t: `Spend at most ${fmtMoney(def.star2)}` },
@@ -619,7 +619,7 @@ export class App {
         <div class="result-stars">${[1, 2, 3].map((i) => `<img class="st ${r.stars >= i ? 'on' : ''}" style="animation-delay:${(i - 1) * 260 + 200}ms" src="${starImg}">`).join('')}</div>
         <div class="stats">
           <div class="stat ${r.onTime === r.total ? 'good' : 'bad'}"><div class="v">${r.onTime}/${r.total}</div><div class="l">${r.fans.total ? 'Home by 6:30' : 'On time'}</div></div>
-          ${r.fans.total ? `<div class="stat ${r.fans.onTime === r.fans.total ? 'good' : 'bad'}"><div class="v">${r.fans.onTime}/${r.fans.total}</div><div class="l">At the show by 6:00</div></div>` : ''}
+          ${r.fans.total ? `<div class="stat ${r.fans.onTime === r.fans.total ? 'good' : 'bad'}"><div class="v">${r.fans.onTime}/${r.fans.total}</div><div class="l">At the show by ${fmtTime(def.showTime ?? SHOW_TIME)}</div></div>` : ''}
           <div class="stat"><div class="v">${fmtMoney(r.cost)}</div><div class="l">Spent</div></div>
           ${r.fans.total ? '' : `<div class="stat"><div class="v">${Math.round(r.avgTrip)} min</div><div class="l">Avg trip</div></div>`}
         </div>

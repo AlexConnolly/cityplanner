@@ -9,7 +9,7 @@ import { rng } from '../util';
 export const DT = 1 / 60; // minutes per step
 export const DEADLINE = 90; // 6:30pm
 export const END_TIME = 90.01;
-export const SHOW_TIME = 60; // 6:00pm: fans must be at the arena
+export const SHOW_TIME = 60; // 6:00pm: fans must be at the arena, unless the level sets a later show
 export const FAN_SPREAD = 30;
 export const FAN_COLOR = 8; // fans' cars and coats are purple; everyone else picks from 0-7
 
@@ -25,6 +25,7 @@ export interface SimConfig {
   events?: { at: number; office: number; workers: number }[];
   fans?: number; // people who drive from the homes to the arena
   fanSpread?: number; // minutes over which fans leave home, from 5:00
+  showTime?: number;
 }
 
 export const VEH = {
@@ -56,6 +57,7 @@ export interface Person {
   drives: boolean;
   depart: number;
   due: number;
+  fan: boolean;
   state: PState;
   legs: Leg[];
   leg: number;
@@ -177,15 +179,15 @@ export class Sim {
     let id = 0;
     for (const c of commuters(this.world, this.cfg)) {
       const depart = c.fan ? (c.k / this.cfg.fans!) * (this.cfg.fanSpread ?? FAN_SPREAD) + this.rnd() * 1.5 : c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
-      this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart, c.fan ? SHOW_TIME : DEADLINE));
+      this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart, !!c.fan));
     }
   }
 
-  private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number, due: number): Person {
+  private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number, fan: boolean): Person {
     return {
-      id, office, home, drives, depart, due, state: 'office', legs: [], leg: 0,
+      id, office, home, drives, depart, fan, due: fan ? this.cfg.showTime ?? SHOW_TIME : DEADLINE, state: 'office', legs: [], leg: 0,
       x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
-      waitSince: 0, veh: null, arrived: -1, mode: null, color: due === SHOW_TIME ? FAN_COLOR : Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
+      waitSince: 0, veh: null, arrived: -1, mode: null, color: fan ? FAN_COLOR : Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
     };
   }
 
@@ -825,7 +827,7 @@ export class Sim {
         keys.set(k, e);
         if (m > topMin) { topMin = m; top = k; }
       }
-      if (topMin >= 3) { const e = keys.get(top)!; e.late++; if (p.due === SHOW_TIME) e.fans++; }
+      if (topMin >= 3) { const e = keys.get(top)!; e.late++; if (p.fan) e.fans++; }
       else {
         const m = p.mode ?? 'walk';
         if (!long.has(m)) long.set(m, []);
@@ -833,7 +835,7 @@ export class Sim {
       }
     }
     const homes = (ps: Person[]) => ({ x: ps.reduce((a, p) => a + p.home.door.x, 0) / ps.length, y: ps.reduce((a, p) => a + p.home.door.y, 0) / ps.length });
-    const fans = (ps: Person[]) => ps.filter((p) => p.due === SHOW_TIME).length;
+    const fans = (ps: Person[]) => ps.filter((p) => p.fan).length;
     const out: LostCause[] = [];
     if (noway.length) out.push({ kind: 'noway', at: homes(noway), late: noway.length, fans: fans(noway), minutes: 0 });
     for (const [k, e] of keys) if (e.late) out.push({ kind: C_KIND[Math.floor(k / CK)], at: this.causeAt(k), late: e.late, fans: e.fans, minutes: e.min / e.n, ref: k % CK });

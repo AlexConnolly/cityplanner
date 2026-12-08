@@ -6,7 +6,7 @@ import type { Weather, SimConfig } from '../sim/sim';
 import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
 import { SHOW_TIME } from '../sim/sim';
 import type { Sim, LostCause, Person } from '../sim/sim';
-import { fmtCo2 } from '../util';
+import { fmtCo2, fmtTime } from '../util';
 
 export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
 export type Feature = 'raised' | 'intercity';
@@ -51,6 +51,7 @@ export interface LevelDef {
   events?: { at: number; office: number; workers: number }[];
   fans?: number; // people who drive from the homes to the arena, due at 6:00
   fanSpread?: number;
+  showTime?: number; // minutes after 5pm; transit levels give fans until 6:30
   prebuilt?: SolStep[];
   solution: SolStep[];
   /** Naive designs that must fail: proof the level asks for the new idea. Never shown to players. */
@@ -86,7 +87,7 @@ export function joinShare(def: LevelDef) {
 }
 
 export function simConfig(def: LevelDef, seed = 1): SimConfig {
-  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread };
+  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread, showTime: def.showTime };
 }
 
 export const VEHICLE_COST: Record<LineMode, number> = { bus: 4000, train: 15000, intercity: 30000, ferry: 8000, air: 35000 };
@@ -170,14 +171,14 @@ export function treesCut(world: World, plan: Plan) {
 export function evaluate(def: LevelDef, world: World, plan: Plan, sim: Sim): RunResult {
   const st = sim.stats();
   const ok = (p: Person) => p.state === 'home' && p.arrived <= p.due;
-  const fanPeople = sim.people.filter((p) => p.due === SHOW_TIME);
+  const fanPeople = sim.people.filter((p) => p.fan);
   const fans = { onTime: fanPeople.filter(ok).length, total: fanPeople.length };
   const total = st.total - fans.total, onTime = sim.onTime() - fans.onTime;
   const cost = levelCost(world, plan);
   const trees = treesCut(world, plan);
   const fail: string[] = [];
   if (onTime < total) fail.push(`${total - onTime} ${total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
-  if (fans.onTime < fans.total) fail.push(`${fans.total - fans.onTime} ${fans.total - fans.onTime === 1 ? 'fan' : 'fans'} missed the 6:00 show`);
+  if (fans.onTime < fans.total) fail.push(`${fans.total - fans.onTime} ${fans.total - fans.onTime === 1 ? 'fan' : 'fans'} missed the ${fmtTime(def.showTime ?? SHOW_TIME)} show`);
   if (def.maxTrees !== undefined && trees > def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${def.maxTrees})`);
   if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions of ${fmtCo2(sim.co2)} went over the ${fmtCo2(def.maxCo2)} limit`);
   const success = fail.length === 0;
