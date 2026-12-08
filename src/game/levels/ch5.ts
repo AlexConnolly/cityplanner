@@ -23,6 +23,35 @@ const L45 = (() => {
   return m.rows();
 })();
 
+const L46 = (() => {
+  const m = new MapB(50, 26, 46).line([[22, -1], [21.5, 13], [22.5, 27]], 2.6, '~', 0.5);
+  m.rect(2, 3, 15, 23, '#').blob(44, 1.5, 4, 1.1, 'f').blob(44, 24.5, 4, 1.1, ',');
+  return m.rows();
+})();
+const L47 = (() => {
+  const m = new MapB(52, 28, 47).line([[14, -1], [13.5, 14], [14.5, 29]], 2.4, '~', 0.5);
+  m.rect(23, 0, 29, 28, 'f').blob(40, 13.5, 3, 1.4, 'p');
+  return m.rows();
+})();
+const L48 = (() => {
+  const m = new MapB(50, 24, 48).line([[24, -1], [23, 12], [25, 25]], 3, '~', 0.5);
+  m.blob(10, 21, 4, 1.6, 'f').blob(40, 2, 4, 1.4, 'f').rect(4, 15, 9, 19, '#');
+  return m.rows();
+})();
+const L49 = (() => {
+  const m = new MapB(54, 26, 49).line([[17, -1], [18, 13], [16, 27]], 5, '^', 0.8).line([[36, -1], [35, 13], [37, 27]], 5, '^', 0.8);
+  m.blob(8, 22, 4, 1.6, 'f').blob(46, 3, 4, 1.4, 'f');
+  return m.rows();
+})();
+const L50 = (() => {
+  const m = new MapB(66, 34, 50);
+  m.line([[20, -1], [21, 17], [19, 35]], 3, '~', 0.6);
+  m.blob(55, 9, 11, 9, 's').blob(55, 9, 10, 8, '~').blob(57, 8, 5, 3.6, 's').blob(57, 8, 4, 2.8, '.');
+  m.line([[40, 20], [42, 28], [41, 35]], 6, '^', 0.8);
+  m.blob(30, 4, 5, 2.4, 'f').blob(8, 30, 5, 2, 'f');
+  return m.rows();
+})();
+
 export const CH5: LevelDef[] = [
   {
     id: 41, chapter: 5, name: 'Gridlock',
@@ -168,6 +197,143 @@ export const CH5: LevelDef[] = [
       { stop: 'station', at: [40, 11.6] },
       { stop: 'station', at: [45.5, 11.6] },
       { line: 'train', stops: [[7.3, 11.6], [34.5, 11.6], [40, 11.6], [45.5, 11.6]], vehicles: 3 },
+    ],
+    traps: [[]],
+  },
+{
+    id: 46, chapter: 5, name: 'Car-free City',
+    blurb: 'The old town has gone car free. Buses and trains are welcome, and so are the four hundred people who work there.',
+    map: L46,
+    zones: [{ rule: 'noCars', x0: 2, y0: 3, x1: 15, y1: 23 }],
+    buildings: [['office', 5, 10, 2, 2, 192], ['office', 5, 14, 2, 2, 192], ...street('house', 28, 5, 6, 2.4, 10), ...street('apartment', 30, 13, 4, 3, 18, 2, 2), ...street('house', 28, 21, 6, 2.4, 10)],
+    budget: 250000, star2: 205000, star3: 178000,
+    tools: ['road', 'rail', 'station', 'bus', 'path', 'line', 'erase'],
+    features: ['raised'],
+    carShare: 0.8,
+    hints: ['Nobody can drive out of the old town, so everyone needs transit.', 'One line per suburb keeps the buses short and frequent.'],
+    solution: [
+      { draw: 'road', pts: [[8, 3], [8, 23]] },
+      { draw: 'road', pts: [[8, 5], [44, 5]] },
+      { draw: 'road', pts: [[8, 13], [44, 13]] },
+      { draw: 'road', pts: [[8, 21], [44, 21]] },
+      { stop: 'bus', at: [8, 11] },
+      { stop: 'bus', at: [8, 16.5] },
+      { stop: 'bus', at: [34, 5] },
+      { stop: 'bus', at: [34, 13] },
+      { stop: 'bus', at: [34, 21] },
+      { line: 'bus', stops: [[8, 16.5], [8, 11], [34, 5]], vehicles: 4 },
+      { line: 'bus', stops: [[8, 11], [34, 13]], vehicles: 4 },
+      { line: 'bus', stops: [[8, 11], [8, 16.5], [34, 21]], vehicles: 4 },
+    ],
+    traps: [[]],
+  },
+  {
+    id: 47, chapter: 5, name: 'Cars Only Megacity',
+    blurb: 'Four hundred drivers, three towers and a protected forest right through the middle of town. No buses, no trains. Just very good roads.',
+    map: L47,
+    zones: [{ rule: 'nature', x0: 23, y0: 0, x1: 29, y1: 28 }],
+    buildings: [
+      ['tower', 3, 4, 2, 2, 140], ['tower', 3, 12.5, 2, 2, 140], ['tower', 3, 21, 2, 2, 140],
+      ...street('apartment', 33, 5, 4, 3, 18, 2, 2), ...street('apartment', 33, 14, 4, 3, 17, 2, 2), ...street('apartment', 33, 23, 4, 3, 18, 2, 2),
+    ],
+    budget: 520000, star2: 430000, star3: 382000,
+    tools: ['road', 'highway', 'erase'],
+    features: ['raised'],
+    carShare: 1,
+    hints: ['Raised highways fly over the forest.', 'Every tower needs more than one way out.'],
+    solution: [
+      { draw: 'road', pts: [[6, 2], [6, 26]] },
+      { draw: 'road', pts: [[1.8, 2], [1.8, 26]] },
+      { draw: 'road', pts: [[1.8, 2], [6, 2]] },
+      { draw: 'road', pts: [[1.8, 26], [6, 26]] },
+      { draw: 'highway', pts: [[6, 9.5], [31, 9.5]], raised: true },
+      { draw: 'highway', pts: [[6, 18.5], [31, 18.5]], raised: true },
+      { draw: 'road', pts: [[31, 5], [31, 23]] },
+      { draw: 'road', pts: [[31, 5], [46.5, 5]] },
+      { draw: 'road', pts: [[31, 14], [46.5, 14]] },
+      { draw: 'road', pts: [[31, 23], [46.5, 23]] },
+      { draw: 'road', pts: [[31, 9.5], [46.5, 9.5]] },
+      { draw: 'road', pts: [[31, 18.5], [46.5, 18.5]] },
+      { draw: 'road', pts: [[46.5, 5], [46.5, 23]] },
+    ],
+    traps: [[]],
+  },
+  {
+    id: 48, chapter: 5, name: 'Stormy Rush',
+    blurb: 'Snow, a cup final and roadworks on the main bridge, all on the same evening. Of course.',
+    map: L48,
+    weather: 'snow',
+    zones: [{ rule: 'closure', x0: 21, y0: 9, x1: 27, y1: 12, from: 30, to: 999 }],
+    events: [{ at: 25, office: 1, workers: 150 }],
+    buildings: [['office', 9, 8.6, 2, 2, 190], ['tower', 5, 16, 3, 2, 0], ...street('house', 30, 8, 6, 2.4, 12), ...street('apartment', 31, 15, 4, 3, 16, 2, 2)],
+    budget: 290000, star2: 240000, star3: 210000,
+    tools: ['road', 'rail', 'station', 'bus', 'path', 'line', 'erase'],
+    features: ['raised'],
+    carShare: 0.5,
+    hints: ['The stadium empties at 5:25.', 'Snow slows everything on the roads. Trains keep running.'],
+    solution: [
+      { draw: 'rail', pts: [[8.5, 20], [8.5, 11.2]] },
+      { draw: 'rail', pts: [[8.5, 11.2], [47, 11.2]] },
+      { stop: 'station', at: [8.5, 18.5] },
+      { stop: 'station', at: [12.5, 11.2] },
+      { stop: 'station', at: [33, 11.2] },
+      { stop: 'station', at: [40, 11.2] },
+      { line: 'train', stops: [[8.5, 18.5], [12.5, 11.2], [33, 11.2], [40, 11.2]], vehicles: 3 },
+    ],
+    traps: [[]],
+  },
+  {
+    id: 49, chapter: 5, name: 'Mountain Metro',
+    blurb: 'Three valleys, two ridges and a rail budget that will not stretch to going round. Dig.',
+    map: L49,
+    limits: { tiles: { rail: 56 } },
+    buildings: [['office', 25, 9, 2, 2, 150], ['office', 25, 14.4, 2, 2, 150], ...street('apartment', 3, 12.5, 3, 3, 25, 2, 2), ...street('apartment', 43, 12.5, 3, 3, 25, 2, 2)],
+    budget: 350000, star2: 295000, star3: 260000,
+    tools: ['road', 'rail', 'station', 'bus', 'path', 'line', 'erase'],
+    features: ['raised', 'tunnel'],
+    carShare: 0.3,
+    hints: ['Tunnels count towards the rail limit too. Go straight through.'],
+    solution: [
+      { draw: 'rail', pts: [[2, 12.5], [52, 12.5]] },
+      { stop: 'station', at: [12, 12.5] },
+      { stop: 'station', at: [28.5, 12.5] },
+      { stop: 'station', at: [41, 12.5] },
+      { line: 'train', stops: [[12, 12.5], [28.5, 12.5], [41, 12.5]], vehicles: 2 },
+    ],
+    traps: [[]],
+  },
+  {
+    id: 50, chapter: 5, name: 'Grand Finale',
+    blurb: 'The whole region in one rush hour: a river city, a harbour island, a mountain town and the suburbs beyond. Bring everything.',
+    map: L50,
+    zones: [{ rule: 'nature', x0: 25, y0: 1, x1: 35, y1: 8 }],
+    buildings: [
+      ['tower', 4, 11, 2, 2, 200], ['tower', 8.5, 11, 2, 2, 200], ['office', 4, 16.4, 2, 2, 160],
+      ...street('apartment', 55, 8, 2, 3, 30, 2, 1.5), ...street('house', 26, 14.2, 3, 2.4, 12), ...street('house', 37, 14.2, 2, 2.4, 12),
+      ...street('apartment', 49, 28, 4, 3, 20, 2, 2), ...street('house', 50, 21.5, 4, 2.4, 10),
+    ],
+    budget: 440000, star2: 350000, star3: 305000,
+    tools: ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport', 'line', 'erase'],
+    features: ['raised', 'tunnel', 'intercity'],
+    carShare: 0.5,
+    hints: ['Every district wants something different. Take them one at a time.'],
+    solution: [
+      { draw: 'rail', pts: [[3, 14.5], [45, 14.5]] },
+      { stop: 'station', at: [7, 14.5] },
+      { stop: 'station', at: [34, 14.5] },
+      { stop: 'station', at: [43, 14.5] },
+      { line: 'intercity', stops: [[7, 14.5], [34, 14.5], [43, 14.5]], vehicles: 2 },
+      { stop: 'pier', at: [46.5, 13.5] },
+      { stop: 'pier', at: [54.5, 10.5] },
+      { line: 'ferry', stops: [[46.5, 13.5], [54.5, 10.5]], vehicles: 2 },
+      { draw: 'road', pts: [[43.5, 16.2], [47.2, 16.2]] },
+      { draw: 'road', pts: [[47.2, 16.2], [47.2, 28]] },
+      { draw: 'road', pts: [[47.2, 21.5], [59, 21.5]] },
+      { draw: 'road', pts: [[47.2, 28], [61, 28]] },
+      { stop: 'bus', at: [44.5, 16.2] },
+      { stop: 'bus', at: [53, 21.5] },
+      { stop: 'bus', at: [54, 28] },
+      { line: 'bus', stops: [[44.5, 16.2], [53, 21.5], [54, 28]], vehicles: 8 },
     ],
     traps: [[]],
   },
