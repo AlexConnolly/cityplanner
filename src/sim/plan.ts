@@ -23,6 +23,8 @@ export interface TLine {
 }
 
 export const LINE_COLORS = ['#e8524a', '#3b82f6', '#f2b636', '#22a06b', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
+/** The vehicle each line mode runs, as [one, many]. */
+export const VEHICLE_WORD: Record<LineMode, [string, string]> = { bus: ['bus', 'buses'], train: ['train', 'trains'], intercity: ['train', 'trains'], ferry: ['boat', 'boats'], air: ['plane', 'planes'] };
 
 export const STOP_FOR: Record<LineMode, StopKind> = { bus: 'bus', train: 'station', intercity: 'station', ferry: 'pier', air: 'airport' };
 

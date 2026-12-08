@@ -2,7 +2,7 @@ import { Renderer, DynSprite } from '../render/renderer';
 import { toScreen, LAND_H } from '../render/iso';
 import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
-import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR } from '../sim/plan';
+import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR, VEHICLE_WORD } from '../sim/plan';
 import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
 import { planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
 import { Sim, DT, DEADLINE, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute } from '../sim/sim';
@@ -49,6 +49,8 @@ export class Game {
   mouse = { x: 0, y: 0, wx: 0, wy: 0, inside: false };
   erasing = false;
   lineDraft: number[] | null = null;
+  /** The line being changed: its stops are in lineDraft until Enter saves them. */
+  editingLine: number | null = null;
   hoverStop: Stop | null = null;
   hoverBuilding: number = -1;
   runs: LineRun[] = [];
@@ -256,7 +258,19 @@ export class Game {
     this.preview = null;
     this.buildable = null;
     this.lineDraft = null;
+    this.editingLine = null;
     this.hooks.tip(0, 0, null);
+  }
+
+  editLine(id: number) {
+    const l = this.plan.lines.get(id);
+    if (!l || this.phase !== 'build' || l.locked) return;
+    this.setTool('line');
+    const loop = l.stops.length > 2 && l.stops[0] === l.stops[l.stops.length - 1];
+    this.lineDraft = loop ? l.stops.slice(0, -1) : [...l.stops];
+    this.editingLine = id;
+    this.hooks.toast('Click a stop to add it · Backspace drops the last · Enter saves · Esc keeps the old line', 'info');
+    this.hooks.changed();
   }
 
   private refreshPreview() {
@@ -351,8 +365,17 @@ export class Game {
   }
 
   finishLine() {
-    const d = this.lineDraft;
+    const d = this.lineDraft, editing = this.editingLine !== null ? this.plan.lines.get(this.editingLine) : undefined;
     this.lineDraft = null;
+    this.editingLine = null;
+    if (editing) {
+      if (!d || d.length < 2 || d.join() === editing.stops.join()) { this.hooks.changed(); return; }
+      this.snapshot();
+      editing.stops = d;
+      this.afterEdit();
+      sfx('placeStop', { rate: 1.2 });
+      return;
+    }
     if (!d || d.length < 2) return;
     const kind = this.plan.stops.get(d[0])!.kind;
     const mode: LineMode = kind === 'bus' ? 'bus' : kind === 'station' ? 'train' : kind === 'pier' ? 'ferry' : 'air';
@@ -369,6 +392,10 @@ export class Game {
     sfx('placeStop', { rate: 1.2 });
     const run = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones)).find((r) => r.line.id === id);
     if (run && !run.ok) this.hooks.toast(`Line ${run.problem}`, 'bad');
+    else if (run) {
+      const [one] = VEHICLE_WORD[mode];
+      this.hooks.toast(`Line made with 1 ${one}, one every ${Math.max(1, Math.round(run.headway))} min. Press + ${one} in the Lines panel to add more.`, 'info');
+    }
   }
 
   setVehicles(lineId: number, delta: number) {
@@ -527,7 +554,12 @@ export class Game {
     this.hoverBuilding = b ? b.id : -1;
     if (this.phase === 'build' && !this.stroke && !this.anchor) {
       if (this.tool === 'line' && this.lineDraft) {
-        this.hooks.tip(this.mouse.x, this.mouse.y, this.hoverStop ? 'Add stop' : 'Click empty ground or press Enter to finish');
+        const kind = this.plan.stops.get(this.lineDraft[0])!.kind;
+        const word = { bus: ['Bus', 'bus stop'], station: ['Train', 'station'], pier: ['Ferry', 'pier'], airport: ['Flight', 'airport'] }[kind];
+        const next = this.hoverStop ? (this.hoverStop.kind === kind ? 'Click to add this stop' : `Pick a ${word[1]}`) : `Click a ${word[1]} to add it · Enter to finish`;
+        this.hooks.tip(this.mouse.x, this.mouse.y, `<b>${word[0]} line · ${this.lineDraft.length} ${this.lineDraft.length === 1 ? 'stop' : 'stops'}</b><div class="sub">${next} · Backspace drops the last</div>`);
+      } else if (this.tool === 'line') {
+        this.hooks.tip(this.mouse.x, this.mouse.y, this.hoverStop ? 'Click to start a line here' : 'Click a stop to start a line');
       } else if (STOP_TOOLS[this.tool]) {
         const k = STOP_TOOLS[this.tool]!;
         const r = canPlaceStop(this.world, this.plan, this.rules, k, this.mouse.wx, this.mouse.wy);
@@ -550,6 +582,7 @@ export class Game {
     this.keys.add(k);
     if (k === 'escape') { if (this.anchor || this.lineDraft || this.stroke) { this.cancelDraft(); return; } }
     if (k === 'enter' && this.lineDraft) { this.finishLine(); return; }
+    if (k === 'backspace' && this.lineDraft) { this.lineDraft.pop(); if (!this.lineDraft.length) this.cancelDraft(); this.hooks.changed(); e.preventDefault(); return; }
     if (k === 'q' || k === 'tab') { this.toggleRaised(); e.preventDefault(); return; }
     if (k === 'x') { this.setTool('erase'); return; }
     if (k === 'l') { this.setTool('line'); return; }
@@ -691,7 +724,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -746,6 +779,7 @@ export class Game {
     g.globalAlpha = this.phase === 'build' ? 0.95 : 0.4;
     g.lineWidth = 2;
     this.runs.forEach((run, ri) => {
+      if (run.line.id === this.editingLine) return;
       g.strokeStyle = run.ok ? LINE_COLORS[run.line.color % LINE_COLORS.length] : '#e0534a';
       const air = run.mode === 'air';
       if (air && ground) return;
@@ -813,7 +847,13 @@ export class Game {
 
   private overlay(g: CanvasRenderingContext2D, view: { x: number; y: number }) {
     const sp = this.screenFn(view);
-    if (this.phase === 'build') {
+    // Lines tool: wash the world out so the stops stand out
+    const focus = this.phase === 'build' && this.tool === 'line';
+    if (focus) {
+      g.fillStyle = 'rgba(246,242,234,0.62)';
+      g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+      this.drawRoutes(g, sp, true);
+    } else if (this.phase === 'build') {
       const bob = Math.round(Math.sin(this.time * 4) * 1.5);
       for (const { b, at } of this.joins) {
         if (at) continue;
@@ -840,7 +880,15 @@ export class Game {
       g.lineWidth = 1;
     }
     // stop badges
-    for (const s of this.plan.stops.values()) {
+    if (focus) {
+      for (const s of this.plan.stops.values()) {
+        if (this.hoverStop !== s && !this.lineDraft?.includes(s.id)) continue;
+        const [x, y] = sp(s.x, s.y, s.h);
+        g.strokeStyle = '#ffffff'; g.lineWidth = 2;
+        g.beginPath(); g.ellipse(Math.round(x), Math.round(y), 11, 5.5, 0, 0, Math.PI * 2); g.stroke();
+      }
+      g.lineWidth = 1;
+    } else for (const s of this.plan.stops.values()) {
       const lines = [...this.plan.lines.values()].filter((l) => l.stops.includes(s.id));
       const [x, y] = sp(s.x, s.y, s.h + (s.kind === 'station' ? 1.0 : s.kind === 'airport' ? 1.4 : 0.75));
       const hl = this.hoverStop === s || this.lineDraft?.includes(s.id);
@@ -994,6 +1042,23 @@ export class Game {
     }
   }
 
+  /** Lines tool: a bright marker over every stop, at a fixed screen size. */
+  private stopMarkers(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
+    if (this.phase !== 'build' || this.tool !== 'line') return;
+    const dpr = this.r.dpr, u = Math.max(1, Math.round(2 * dpr)), w = 32 * dpr, h = 26 * dpr;
+    for (const s of this.plan.stops.values()) {
+      const [x0, y0] = toPx(s.x, s.y, s.h);
+      const x = Math.round(x0), top = Math.round(y0 - h - 12 * dpr);
+      sc.fillStyle = '#24324a';
+      sc.beginPath(); sc.moveTo(x - 5 * dpr, top + h - dpr); sc.lineTo(x + 5 * dpr, top + h - dpr); sc.lineTo(x, top + h + 7 * dpr); sc.fill();
+      sc.fillStyle = STOP_COL[s.kind]; sc.strokeStyle = '#24324a'; sc.lineWidth = 2 * dpr;
+      sc.beginPath(); sc.roundRect(x - w / 2, top, w, h, 8 * dpr); sc.fill(); sc.stroke();
+      const icon = STOP_ICON[s.kind];
+      sc.fillStyle = '#ffffff';
+      icon.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') sc.fillRect(Math.round(x - (r.length * u) / 2) + i * u, Math.round(top + h / 2 - (icon.length * u) / 2) + j * u, u, u); }));
+    }
+  }
+
   /** While building: driver counts on the road pins, and a walker chip on homes where nobody drives. */
   private joinLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
     if (this.phase !== 'build' || !this.joins.length) return;
@@ -1103,6 +1168,13 @@ const PIN = [
 ];
 const PIN_COL = { k: '#24324a', o: '#f28c38' };
 const PERSON = ['.##.', '.##.', '####', '####', '.##.', '.#.#', '.#.#'];
+const STOP_COL: Record<StopKind, string> = { bus: '#e7a91e', station: '#e0534a', pier: '#3b82f6', airport: '#8b5cf6' };
+const STOP_ICON: Record<StopKind, string[]> = {
+  bus: ['#########', '#.#.#.#.#', '#########', '#########', '.##...##.'],
+  station: ['.#######.', '##.#.#.##', '#########', '.#.#.#.#.', '#.......#'],
+  pier: ['...##....', '..####...', '#########', '.#######.', '..#####..'],
+  airport: ['....#....', '#...##...', '#########', '#...##...', '....#....'],
+};
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };
 

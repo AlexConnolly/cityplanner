@@ -147,7 +147,7 @@ export function toolIcon(t: ToolIcon, scale = 2): string {
     case 'pier': url = spriteURL(propSprite('pier'), scale * 0.8); break;
     case 'airport': url = spriteURL(propSprite('airport'), scale * 0.45); break;
     case 'tree': url = spriteURL(treeSprite('round', 1), scale); break;
-    case 'line': url = pixIcon('line', '#24324a', scale * 2); break;
+    case 'line': url = lineToolURL(); break;
     case 'erase': url = pixIcon('eraser', '#24324a', scale * 2); break;
     default: url = '';
   }
@@ -155,5 +155,15 @@ export function toolIcon(t: ToolIcon, scale = 2): string {
   return url;
 }
 
-PIX.line = ['##......', '##......', '.#......', '.##..##.', '..####.#', '......##', '......##'];
+PIX.bus = ['#########', '#.#.#.#.#', '#.#.#.#.#', '#########', '#########', '.##...##.'];
+PIX.train = ['.#######.', '##.#.#.##', '#########', '#########', '.#.#.#.#.', '#.......#'];
+PIX.ferry = ['...##....', '..####...', '#########', '.#######.', '..#####..'];
+PIX.plane = ['.....#...', '#....##..', '#########', '#....##..', '.....#...'];
+
+/** Two stops joined by a line with a bus on it. */
+function lineToolURL() {
+  const bus = PIX.bus.flatMap((r, y) => [...r].map((c, x) => (c === '#' ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ''))).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="52" height="36" viewBox="0 0 52 36"><path d="M8,26 C18,26 20,10 30,10 L44,10" fill="none" stroke="#f28c38" stroke-width="6" stroke-linecap="round"/><circle cx="8" cy="26" r="6" fill="#fff" stroke="#24324a" stroke-width="3"/><circle cx="44" cy="10" r="6" fill="#fff" stroke="#24324a" stroke-width="3"/><g transform="translate(18.5,12) scale(1.7)" fill="#24324a" shape-rendering="crispEdges">${bus}</g></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 PIX.eraser = ['....###.', '...#####', '..######', '.#####.#', '####...#', '.##...#.', '..####..'];
