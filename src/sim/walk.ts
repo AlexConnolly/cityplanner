@@ -15,12 +15,17 @@ export class WalkGrid {
   speed: Float32Array;
   height: Float32Array;
   fields = new Map<string, Float32Array>();
+  /** Cells on a bridge or ramp, mapped to the nearest point on its centre line so walkers stay on the deck. */
+  deck = new Map<number, { e: NetEdge; i: number; d: number }>();
+  /** 2 = deck over water, 1 = deck on land; walkers step onto water decks only from another deck cell. */
+  private onDeck: Uint8Array;
 
   constructor(public world: World, plan: Plan) {
     const gw = (this.gw = Math.ceil(world.W / CELL));
     const gh = (this.gh = Math.ceil(world.H / CELL));
     this.speed = new Float32Array(gw * gh);
     this.height = new Float32Array(gw * gh);
+    this.onDeck = new Uint8Array(gw * gh);
     for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
       const x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL;
       const t = world.tile(x, y);
@@ -52,6 +57,7 @@ export class WalkGrid {
     for (const e of edges) {
       if (e.kind === 'path') this.stamp(e, () => true, Math.max(HW.path, 0.3), () => 1.6, true);
     }
+    for (const k of this.deck.keys()) this.onDeck[k] = this.world.tile(((k % gw) + 0.5) * CELL, (((k / gw) | 0) + 0.5) * CELL) === T.Water ? 2 : 1;
     // stations have platforms on both sides and a footbridge, so people can reach them from either side of the track
     for (const s of plan.stops.values()) {
       if (s.kind !== 'station' || s.h > 0.3) continue;
@@ -78,9 +84,25 @@ export class WalkGrid {
         const k = cy * gw + cx;
         if (this.world.buildingAt(x, y)) continue;
         this.speed[k] = val(this.speed[k]);
-        if (setH) this.height[k] = Math.max(this.height[k], p.h);
+        if (setH) {
+          this.height[k] = Math.max(this.height[k], p.h);
+          if (p.h > 0.01 || this.nearWater(x, y)) {
+            const d = Math.hypot(x - p.x, y - p.y), o = this.deck.get(k);
+            if (!o || d < o.d) this.deck.set(k, { e, i, d });
+          }
+        }
       }
     }
+  }
+
+  private offDeck(a: number, b: number) {
+    const x = this.onDeck[a], y = this.onDeck[b];
+    return (x === 2 && !y) || (y === 2 && !x);
+  }
+
+  private nearWater(x: number, y: number) {
+    for (const [dx, dy] of [[0, 0], [CELL, 0], [-CELL, 0], [0, CELL], [0, -CELL]]) if (this.world.tile(x + dx, y + dy) === T.Water) return true;
+    return false;
   }
 
   cellOf(p: Pt) {
@@ -132,7 +154,7 @@ export class WalkGrid {
         const x = cx + dx, y = cy + dy;
         if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
         const j = y * gw + x;
-        if (speed[j] <= 0) continue;
+        if (speed[j] <= 0 || this.offDeck(k, j)) continue;
         if (dx && dy && (speed[cy * gw + x] <= 0 || speed[y * gw + cx] <= 0)) continue;
         const nd = d + base * (dx && dy ? D : 1) * 2 / (speed[k] + speed[j]);
         if (nd < f[j]) { f[j] = nd; heap.push(j, nd); }
@@ -161,6 +183,7 @@ export class WalkGrid {
         if (x < 0 || y < 0 || x >= gw || y >= gh) continue;
         const j = y * gw + x;
         if (NX[n] && NY[n] && (speed[cy * gw + x] <= 0 || speed[y * gw + cx] <= 0)) continue;
+        if (this.offDeck(c, j)) continue;
         if (f[j] < bv) { bv = f[j]; best = j; }
       }
       if (best === c) break;
@@ -168,7 +191,18 @@ export class WalkGrid {
       cells.push(c);
     }
     const pts: Pt[] = [{ x: p.x, y: p.y }];
-    for (const k of cells) pts.push({ x: ((k % gw) + 0.5) * CELL, y: (((k / gw) | 0) + 0.5) * CELL });
+    let prev: { e: NetEdge; i: number } | undefined;
+    for (const k of cells) {
+      const d = this.deck.get(k);
+      if (!d) { pts.push({ x: ((k % gw) + 0.5) * CELL, y: (((k / gw) | 0) + 0.5) * CELL }); prev = undefined; continue; }
+      const from = prev?.e === d.e ? prev.i : d.i, step = d.i >= from ? 1 : -1;
+      for (let i = from === d.i ? d.i : from + step; ; i += step) {
+        const q = d.e.pts[i], last = pts[pts.length - 1];
+        if (q.x !== last.x || q.y !== last.y) pts.push({ x: q.x, y: q.y });
+        if (i === d.i) break;
+      }
+      prev = d;
+    }
     pts.push({ x: target.x, y: target.y });
     return this.smoothPath(pts);
   }
@@ -194,7 +228,7 @@ export class WalkGrid {
     const sa = ca >= 0 ? this.speed[ca] : 1;
     for (let k = 1; k < n; k++) {
       const c = this.cellOf({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
-      if (c < 0 || this.speed[c] <= 0) return false;
+      if (c < 0 || this.speed[c] <= 0 || this.deck.has(c)) return false;
       if (Math.abs(this.speed[c] - sa) > 0.35) return false;
     }
     return true;
