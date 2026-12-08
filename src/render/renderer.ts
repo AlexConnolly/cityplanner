@@ -267,10 +267,10 @@ export class Renderer {
 
   /**
    * Render a frame.
-   * tod: minutes after 17:00. dyn: dynamic sprites. overlay: drawn in buffer space after objects.
+   * tod: minutes after 17:00. dyn: dynamic sprites. underlay / overlay: drawn in buffer space before / after objects.
    * labels: drawn on the screen canvas at full resolution; toPx maps buffer world coords to screen pixels.
    */
-  frame(tod: number, time: number, dyn: DynSprite[], people: Float32Array, peopleCount: number, overlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void, labels?: (sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) => void) {
+  frame(tod: number, time: number, dyn: DynSprite[], people: Float32Array, peopleCount: number, overlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void, labels?: (sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) => void, underlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void) {
     const s = this.scale();
     const sw = this.screen.width, sh = this.screen.height;
     const bw = Math.ceil(sw / s) + 2, bh = Math.ceil(sh / s) + 2;
@@ -291,6 +291,7 @@ export class Renderer {
     g.fillRect(0, 0, bw, bh);
     g.drawImage(this.ground as CanvasImageSource, -ix, -iy);
     this.drawSparkles(g, ix, iy, bw, bh, time);
+    if (underlay) underlay(g, { x: ix, y: iy });
     // depth-sorted objects
     const vis = this.visibleStatics(ix, iy, bw, bh);
     dyn.sort((a, b) => a.key - b.key);

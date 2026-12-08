@@ -631,7 +631,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => this.zoneLabels(sc, toPx));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => this.zoneLabels(sc, toPx), (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -673,12 +673,53 @@ export class Game {
 
   // ------------------------------------------------------------------ overlay
 
-  private overlay(g: CanvasRenderingContext2D, view: { x: number; y: number }) {
+  /** Route lines: ground-level stretches go under buildings and vehicles, raised and air stretches over them. */
+  private drawRoutes(g: CanvasRenderingContext2D, sp: (x: number, y: number, h?: number) => [number, number], ground: boolean) {
+    if (this.runsDirty) {
+      this.runs = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones));
+      this.runsDirty = false;
+    }
+    g.globalAlpha = this.phase === 'build' ? 0.95 : 0.4;
+    g.lineWidth = 2;
+    this.runs.forEach((run, ri) => {
+      g.strokeStyle = run.ok ? LINE_COLORS[run.line.color % LINE_COLORS.length] : '#e0534a';
+      const air = run.mode === 'air';
+      if (air && ground) return;
+      const off = (ri % 3 - 1) * 0.08;
+      if (air || run.mode === 'ferry') g.setLineDash([4, 3]);
+      run.hops.forEach((hop, hi) => {
+        // ping-pong lines retrace: only draw the outbound half
+        if (!isLoop(run) && hi >= Math.ceil(run.hops.length / 2) && run.hops.length > 1) return;
+        const pts = hopPolyline(hop);
+        const at = (i: number) => sp(pts[i].x + off, pts[i].y + off, air ? Math.sin((i / Math.max(1, pts.length - 1)) * Math.PI) * 3 : pts[i].h + 0.15);
+        g.beginPath();
+        let open = false;
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const low = !air && pts[i].h < 0.3 && pts[i + 1].h < 0.3;
+          if (low !== ground) { open = false; continue; }
+          if (!open) g.moveTo(...at(i));
+          g.lineTo(...at(i + 1));
+          open = true;
+        }
+        g.stroke();
+      });
+      g.setLineDash([]);
+    });
+    g.globalAlpha = 1;
+    g.lineWidth = 1;
+  }
+
+  private screenFn(view: { x: number; y: number }) {
     const P = this.r.P;
-    const sp = (x: number, y: number, h = 0): [number, number] => {
+    return (x: number, y: number, h = 0): [number, number] => {
       const [a, b] = toScreen(P, x, y, LAND_H + h);
       return [a - view.x, b - view.y];
     };
+  }
+
+  /** Ground-level marks, drawn before buildings and vehicles so those cover them. */
+  private underlay(g: CanvasRenderingContext2D, view: { x: number; y: number }) {
+    const sp = this.screenFn(view);
     // zones
     for (const z of this.world.zones) this.drawZone(g, sp, z);
     // ferry wakes
@@ -696,51 +737,27 @@ export class Game {
     }
     // join pins: homes and offices car owners use that no ground road reaches yet
     if (this.phase === 'build') {
-      const bob = Math.round(Math.sin(this.time * 4) * 1.5);
       g.fillStyle = '#f28c38';
       for (const { b, at } of this.joins) {
         if (at) continue;
         const [x, y] = sp(b.door.x, b.door.y).map(Math.round);
         for (let k = 0; k < 48; k++) g.fillRect(Math.round(x + Math.cos(k * 0.1309) * 7), Math.round(y + Math.sin(k * 0.1309) * 3.5), 1, 1);
       }
+    }
+    this.drawRoutes(g, sp, true);
+  }
+
+  private overlay(g: CanvasRenderingContext2D, view: { x: number; y: number }) {
+    const sp = this.screenFn(view);
+    if (this.phase === 'build') {
+      const bob = Math.round(Math.sin(this.time * 4) * 1.5);
       for (const { b, at } of this.joins) {
         if (at) continue;
         const [x, y] = sp(b.door.x, b.door.y, 1.1);
         pix(g, Math.round(x) - 6, Math.round(y) - 13 + bob, PIN, PIN_COL);
       }
     }
-    // line routes
-    if (this.runsDirty) {
-      this.runs = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones));
-      this.runsDirty = false;
-    }
-    const lineAlpha = this.phase === 'build' ? 0.95 : 0.4;
-    this.runs.forEach((run, ri) => {
-      const col = run.ok ? LINE_COLORS[run.line.color % LINE_COLORS.length] : '#e0534a';
-      g.strokeStyle = col;
-      g.globalAlpha = lineAlpha;
-      g.lineWidth = 2;
-      const off = (ri % 3 - 1) * 0.08;
-      run.hops.forEach((hop, hi) => {
-        // ping-pong lines retrace: only draw the outbound half
-        if (!isLoop(run) && hi >= Math.ceil(run.hops.length / 2) && run.hops.length > 1) return;
-        const pts = hopPolyline(hop);
-        if (!pts.length) return;
-        g.beginPath();
-        pts.forEach((p, i) => {
-          const air = run.mode === 'air';
-          const t = i / Math.max(1, pts.length - 1);
-          const h = air ? Math.sin(t * Math.PI) * 3 : p.h + 0.15;
-          const [x, y] = sp(p.x + off, p.y + off, h);
-          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
-        });
-        if (run.mode === 'air' || run.mode === 'ferry') g.setLineDash([4, 3]);
-        g.stroke();
-        g.setLineDash([]);
-      });
-      g.globalAlpha = 1;
-      g.lineWidth = 1;
-    });
+    this.drawRoutes(g, sp, false);
     // draft line
     if (this.lineDraft) {
       g.strokeStyle = '#ffffff';
