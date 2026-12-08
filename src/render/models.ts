@@ -1,4 +1,5 @@
 import { VoxelModel, Palette, RGB, hash3 } from './voxel';
+import type { TreeKind } from '../sim/world';
 
 // Shared palette. Index 0 is empty.
 const colors: RGB[] = [[0, 0, 0]];
@@ -46,6 +47,7 @@ export const C = {
   bush: c('bush', [80, 138, 70]),
   flowerPink: c('flowerPink', [232, 140, 170]),
   flowerYellow: c('flowerYellow', [240, 210, 90]),
+  flowerWhite: c('flowerWhite', [246, 244, 236]),
   grassTop: c('grassTop', [110, 168, 82]),
   black: c('black', [36, 36, 42]),
   tyre: c('tyre', [30, 30, 34]),
@@ -248,9 +250,23 @@ export function buildingModel(spec: BuildingSpec): VoxelModel {
 
 // --- nature ----------------------------------------------------------------
 
-export function treeModel(kind: 'round' | 'pine' | 'autumn' | 'bush', seed: number): VoxelModel {
+export function treeModel(kind: TreeKind, seed: number): VoxelModel {
   const r = rnd(seed * 31 + 7);
   const m = new VoxelModel(16, 16, 30);
+  if (kind === 'rock') {
+    m.ellipsoid(8, 8, 0.5, 2.5 + r() * 1.5, 2 + r() * 1.5, 2 + r() * 1.5, (x, y, z) => (hash3(x, y, z + seed) < 0.3 ? C.rockDark : z > 1 && hash3(z, y, x) < 0.25 ? C.leaf2 : C.rock));
+    return m;
+  }
+  if (kind === 'flowers') {
+    const cols = [C.flowerPink, C.flowerYellow, C.flowerWhite];
+    for (let i = 0; i < 26; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 5.5;
+      const x = Math.floor(8 + Math.cos(a) * d), y = Math.floor(8 + Math.sin(a) * d * 0.8), h = 1 + Math.floor(r() * 2);
+      for (let z = 0; z < h; z++) m.set(x, y, z, C.leaf2);
+      m.set(x, y, h, cols[(seed + (r() < 0.7 ? 0 : 1 + Math.floor(r() * 2))) % 3]);
+    }
+    return m;
+  }
   if (kind === 'pine') {
     const h = 18 + Math.floor(r() * 8);
     m.box(7, 7, 0, 9, 9, 5, C.trunk);

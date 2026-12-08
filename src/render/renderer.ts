@@ -96,7 +96,7 @@ export class Renderer {
     return {
       W: w.W, H: w.H, tiles: w.tiles, seed: w.seed, nodes: w.net.nodes, edges: [...w.net.edges.values()],
       shadowBoxes: w.buildings.map((b) => ({ x0: b.x + 0.15, y0: b.y + 0.15, x1: b.x + b.w - 0.15, y1: b.y + b.d - 0.15, h: buildingHeight(b) })),
-      shadowBlobs: w.trees.map((t) => ({ x: t.x, y: t.y, r: t.kind === 'bush' ? 0.22 : 0.3, h: t.kind === 'bush' ? 0.3 : 1.2 })),
+      shadowBlobs: w.trees.map((t) => ({ x: t.x, y: t.y, r: t.kind === 'flowers' ? 0 : t.kind === 'bush' || t.kind === 'rock' ? 0.2 : 0.3, h: t.kind === 'flowers' ? 0 : t.kind === 'bush' || t.kind === 'rock' ? 0.3 : 1.2 })),
     };
   }
 
@@ -133,10 +133,14 @@ export class Renderer {
       const fx = x - 0.5, fy = y - 0.5;
       const xi = Math.floor(fx), yi = Math.floor(fy), tx = fx - xi, ty = fy - yi;
       const at = (a: number, b: number) => (a < 0 || b < 0 || a >= w.W || b >= w.H ? 0 : w.mountainH[b * w.W + a]);
-      const base = at(xi, yi) * (1 - tx) * (1 - ty) + at(xi + 1, yi) * tx * (1 - ty) + at(xi, yi + 1) * (1 - tx) * ty + at(xi + 1, yi + 1) * tx * ty;
+      const isM = (a: number, b: number) => (a < 0 || b < 0 || a >= w.W || b >= w.H ? 0 : w.tiles[b * w.W + a] === T.Mountain ? 1 : 0);
+      const bl = (f: (a: number, b: number) => number) => f(xi, yi) * (1 - tx) * (1 - ty) + f(xi + 1, yi) * tx * (1 - ty) + f(xi, yi + 1) * (1 - tx) * ty + f(xi + 1, yi + 1) * tx * ty;
+      const base = bl(at);
+      // foothills: fade to the ground at the mountain's edge instead of ending in a wall
+      const foot = Math.min(1, Math.max(0, (bl(isM) - 0.5) * 2.4)) ** 0.8;
       const ridge = 1 - Math.abs(vnoise(x * 0.7, y * 0.7, w.seed + 31) * 2 - 1);
       const detail = vnoise(x * 2.5, y * 2.5, w.seed + 32);
-      return Math.max(0, base * (0.55 + ridge * 0.65) * 16 + (detail - 0.5) * 5);
+      return Math.max(0, (base * (0.55 + ridge * 0.65) * 16 + (detail - 0.5) * 5) * foot);
     };
     for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) {
       if (w.tiles[y * w.W + x] !== T.Mountain) continue;
@@ -325,8 +329,8 @@ export class Renderer {
     const area = bw * bh;
     if (this.weather === 'fog') {
       const grd = g.createLinearGradient(0, 0, 0, bh);
-      grd.addColorStop(0, 'rgba(226,232,240,0.5)');
-      grd.addColorStop(1, 'rgba(226,232,240,0.22)');
+      grd.addColorStop(0, 'rgba(226,232,240,0.34)');
+      grd.addColorStop(1, 'rgba(226,232,240,0.08)');
       g.fillStyle = grd;
       g.fillRect(0, 0, bw, bh);
       return;

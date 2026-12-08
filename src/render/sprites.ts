@@ -1,5 +1,6 @@
 import { bake, Sprite, VoxelModel } from './voxel';
 import * as M from './models';
+import type { TreeKind } from '../sim/world';
 
 export const DIRS = 32;
 
@@ -51,7 +52,7 @@ export function buildingSprite(spec: M.BuildingSpec): Sprite {
 }
 
 const treeCache = new Map<string, Sprite>();
-export function treeSprite(kind: 'round' | 'pine' | 'autumn' | 'bush', variant: number): Sprite {
+export function treeSprite(kind: TreeKind, variant: number): Sprite {
   const k = kind + variant;
   let s = treeCache.get(k);
   if (!s) {
@@ -95,6 +96,7 @@ export function mountainSprite(tx: number, ty: number, hv: (x: number, y: number
       let c: number;
       if (surface) c = top > 46 ? M.C.snow : top > 20 ? (M.hashNoise(x, y, z) < 0.15 ? M.C.rockDark : M.C.rock) : top > 12 && M.hashNoise(x, y, tx) < 0.4 ? M.C.rock : M.C.grassTop;
       else if (top > 46 && z > top - 3) c = M.C.snow;
+      else if (top <= 14 && z > top - 4) c = M.hashNoise(x, y, z) < 0.3 ? M.C.leaf2 : M.C.grassTop;
       else c = (z >> 2) % 3 === 0 ? M.C.rockDark : M.C.rock;
       m.set(x, y, z, c);
     }

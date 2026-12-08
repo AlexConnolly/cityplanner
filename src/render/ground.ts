@@ -216,7 +216,6 @@ function landColor(terr: Terrain, x: number, y: number, px: number, py: number):
       break;
     }
     case T.Park: c = PARK; break;
-    case T.Mountain: c = ROCK; break;
     default: {
       // two-tone grass with ordered dithering across the noise boundary
       const v = vnoise(x * 0.55, y * 0.55, terr.seed + 1) * 0.7 + vnoise(x * 2.3, y * 2.3, terr.seed + 2) * 0.3;

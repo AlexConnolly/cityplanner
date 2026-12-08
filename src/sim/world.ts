@@ -2,7 +2,7 @@ import { T, Building, Zone } from './types';
 import { Network } from './network';
 import { hash2, rng, vnoise } from '../util';
 
-export type TreeKind = 'round' | 'pine' | 'autumn' | 'bush';
+export type TreeKind = 'round' | 'pine' | 'autumn' | 'bush' | 'rock' | 'flowers';
 export interface Tree {
   x: number;
   y: number;
@@ -88,7 +88,7 @@ export class World {
       let n = 0;
       if (t === T.Forest) n = 3;
       else if (t === T.Park) n = hash2(x, y, 5) < 0.5 ? 1 : 0;
-      else if (t === T.Grass) n = vnoise(x * 0.3, y * 0.3, this.seed + 11) > 0.68 && hash2(x, y, 6) < 0.5 ? 1 : 0;
+      else if (t === T.Grass) n = vnoise(x * 0.3, y * 0.3, this.seed + 11) > 0.64 && hash2(x, y, 6) < 0.5 ? 1 : 0;
       for (let k = 0; k < n; k++) {
         const tx = x + 0.15 + r() * 0.7, ty = y + 0.15 + r() * 0.7;
         let kind: TreeKind = 'round';
@@ -97,6 +97,13 @@ export class World {
         else kind = r() < 0.25 ? 'bush' : r() < 0.15 ? 'pine' : 'round';
         this.trees.push({ x: tx, y: ty, kind, v: Math.floor(r() * 4), nature: t === T.Forest || t === T.Park });
       }
+    }
+    // small props on open grass: their own random stream so tree layouts stay put
+    const pr = rng(this.seed * 13 + 5);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (this.tiles[y * W + x] !== T.Grass || this.occ[y * W + x] >= 0 || pr() > 0.1) continue;
+      const kind: TreeKind = pr() < 0.35 ? 'rock' : pr() < 0.6 ? 'flowers' : 'bush';
+      this.trees.push({ x: x + 0.2 + pr() * 0.6, y: y + 0.2 + pr() * 0.6, kind, v: Math.floor(pr() * 4), nature: false });
     }
   }
 }
