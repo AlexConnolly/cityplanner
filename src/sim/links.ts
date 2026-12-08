@@ -184,8 +184,11 @@ export function route(g: LinkGraph, from: EdgePos, to: EdgePos, allow: (l: Link)
   return best;
 }
 
+/** Minutes a vehicle crossing a junction keeps conflicting traffic waiting; also what drivers expect to lose at one. */
+export const JUNCTION_CLEAR = 0.3;
+
 function junctionCost(g: LinkGraph, n: number) {
-  return g.junction.has(n) ? 0.08 : 0;
+  return g.junction.has(n) ? JUNCTION_CLEAR : 0;
 }
 
 /** Nearest point on an allowed edge to p within r. */

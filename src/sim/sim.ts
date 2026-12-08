@@ -2,7 +2,7 @@ import { World } from './world';
 import { Plan, TLine, Stop, LineMode } from './plan';
 import { Building, Pt, Zone, T, NetEdge } from './types';
 import { WalkGrid, WALK_SPEED, MinHeap } from './walk';
-import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route } from './links';
+import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route, JUNCTION_CLEAR } from './links';
 import { sampleAt, segX, cumulative } from './geom';
 import { rng } from '../util';
 
@@ -70,6 +70,7 @@ export interface Person {
   moving: boolean;
   replans: number;
   routes?: Route[];
+  routesAt?: number; // when routes were last planned: a driver stuck in the car park picks again with the traffic as it is
   /** Minutes lost per cause key. */
   lost: Map<number, number>;
 }
@@ -135,7 +136,7 @@ export class Sim {
   blockers = new Map<number, { s: number; n: number }[]>(); // edge id -> pedestrians on the road
   queues = new Map<number, Veh[]>(); // junction node -> waiting vehicles
   private exitBlame = new Map<number, { key: number; t: number }>(); // office id -> what last held its car park queue
-  busy = new Map<number, number>(); // junction node -> free at time
+  private boxes = new Map<number, Move[]>(); // junction node -> movements still in the box
   stopWait = new Map<number, Person[]>();
   access = new Map<number, EdgePos | null>();
   exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
@@ -227,6 +228,7 @@ export class Sim {
     // car
     if (p.drives && isOffice) {
       p.routes = this.carRoutes(p);
+      p.routesAt = this.t;
       {
         const r = p.routes[0];
         if (r) {
@@ -559,7 +561,7 @@ export class Sim {
   }
 
   private trySpawnCar(p: Person) {
-    if (!p.routes) p.routes = this.carRoutes(p);
+    if (!p.routes || this.t - (p.routesAt ?? -9) > 1) { p.routes = this.carRoutes(p); p.routesAt = this.t; }
     if (!p.routes.length) {
       // roads changed under us (closure): walk instead
       p.legs = [{ k: 'walk', to: p.home.door, key: 'b' + p.home.id }];
@@ -599,20 +601,23 @@ export class Sim {
   }
 
   private stepVehicles(g: LinkGraph) {
-    // junction grants first
+    // junction grants first: a vehicle goes when nothing that crosses or merges with its path is still in the box
     for (const [node, q] of this.queues) {
       if (!g.junction.has(node) || !q.length) continue;
-      if ((this.busy.get(node) ?? -1) > this.t) continue;
+      const box = (this.boxes.get(node) ?? []).filter((m) => m.clear > this.t);
       for (let i = 0; i < q.length; i++) {
-        const v = q[i];
-        const nl = v.route[v.ri + 1];
+        const v = q[i], l = v.link!, nl = v.route[v.ri + 1];
         if (!nl || this.entryRoom(nl) < 0) continue;
+        const m: Move = { inE: l.e.id, a: armAt(l.e, node), b: armAt(nl.e, node), follow: 0, clear: 0 };
+        if (box.some((o) => (o.inE === m.inE ? o.follow > this.t : movesConflict(o.a, o.b, m.a, m.b)))) continue;
+        const [follow, clear] = v.type === 'car' ? [0.035, JUNCTION_CLEAR] : v.type === 'bus' ? [0.06, 0.14] : [0.25, 0.3];
+        m.follow = this.t + follow;
+        m.clear = this.t + clear;
+        box.push(m);
         (v as any).granted = node;
-        q.splice(i, 1);
-        const svc = v.type === 'car' ? 0.035 : v.type === 'bus' ? 0.06 : 0.25;
-        this.busy.set(node, this.t + svc);
-        break;
+        q.splice(i--, 1);
       }
+      this.boxes.set(node, box);
     }
     for (const l of g.links) {
       for (const lane of l.lanes) {
@@ -1094,6 +1099,31 @@ export function roadJoins(world: World, plan: Pick<Plan, 'net'>, drivers: Map<nu
     const a = buildingAccess(plan, b);
     return { b, at: a ? sampleAt(a.e.pts, a.e.cum, a.s) : null };
   });
+}
+
+interface Move { inE: number; a: number; b: number; follow: number; clear: number }
+const LANE_SKEW = 0.2;
+
+/** Outward direction of an edge at one of its end nodes. */
+function armAt(e: NetEdge, node: number) {
+  const n = e.pts.length, k = Math.min(3, n - 1);
+  const [p, q] = e.a === node ? [e.pts[0], e.pts[k]] : [e.pts[n - 1], e.pts[n - 1 - k]];
+  return Math.atan2(q.y - p.y, q.x - p.x);
+}
+
+/**
+ * Do two movements through a junction get in each other's way? Each is given by the outward directions of its entry and exit
+ * roads. Cars keep right, so a car enters on one side of its road and leaves on the other: the paths are chords between those
+ * points round the junction, and two paths conflict when their chords cross or they share an exit.
+ */
+export function movesConflict(a1: number, b1: number, a2: number, b2: number) {
+  const TAU = Math.PI * 2, norm = (x: number) => ((x % TAU) + TAU) % TAU;
+  const same = (x: number, y: number) => Math.abs(norm(x - y + Math.PI) - Math.PI) < 1e-6;
+  if (same(a1, a2)) return false;
+  if (same(b1, b2)) return true;
+  const p1 = a1 - LANE_SKEW, q1 = b1 + LANE_SKEW, p2 = a2 - LANE_SKEW, q2 = b2 + LANE_SKEW;
+  const inArc = (x: number) => norm(x - p1) < norm(q1 - p1);
+  return inArc(p2) !== inArc(q2);
 }
 
 /** Every road edge within reach of a building (nearest point on each), closest first. */
