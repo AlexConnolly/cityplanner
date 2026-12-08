@@ -931,7 +931,9 @@ export class Sim {
       for (let i = 0; i < q.length && v.pax.length < v.cap; i++) {
         const p = q[i];
         const leg = p.legs[p.leg];
-        if (leg && leg.k === 'ride' && leg.line === run.line.id && ahead.has(leg.to)) {
+        // any bus that reaches the rider's stop before turning back will do, not only the line they planned on
+        if (leg && leg.k === 'ride' && ahead.has(leg.to)) {
+          leg.line = run.line.id;
           q.splice(i--, 1);
           v.pax.push(p);
           p.state = 'ride';
