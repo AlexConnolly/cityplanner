@@ -205,7 +205,7 @@ export class App {
     this.game = null;
     this.ui.innerHTML = '';
     if (!this.demo) {
-      const def = LEVELS[0];
+      const def = levelById(30)!;
       const d = new Game(def, this.r, { changed() {}, tick() {}, finished() {}, toast() {}, tip() {} });
       applySteps(d.world, d.plan, def, def.solution);
       d.world.net = d.plan.net;
