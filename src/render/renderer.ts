@@ -62,6 +62,8 @@ export class Renderer {
   dpr = 1;
   removedTrees = new Set<number>();
   weather: Weather = 'clear';
+  /** How far the current weather has faded in, 0..1. */
+  wetK = 1;
   shadowScene!: GroundScene;
   lampSpots: { x: number; y: number }[] = [];
   /** Per half-tile cell: depth key and height of the deck covering it, so things on a deck draw after it. */
@@ -341,7 +343,7 @@ export class Renderer {
     }
     if (overlay) overlay(g, { x: ix, y: iy });
     // lighting
-    const wt = WEATHER_TINT[this.weather];
+    const wt = WEATHER_TINT[this.weather].map((v) => 255 + (v - 255) * this.wetK);
     const [tr, tg, tb] = tint(tod).map((v, i) => (v * wt[i]) / 255);
     g.globalCompositeOperation = 'multiply';
     g.fillStyle = `rgb(${tr | 0},${tg | 0},${tb | 0})`;
@@ -349,7 +351,7 @@ export class Renderer {
     g.globalCompositeOperation = 'source-over';
     const night = nightness(tod);
     if (night > 0.01) this.glowPass(vis, dyn, ix, iy, bw, bh, night, time);
-    if (this.weather !== 'clear') this.drawWeather(g, ix, iy, bw, bh, time);
+    if (this.weather !== 'clear' && this.wetK > 0) this.drawWeather(g, ix, iy, bw, bh, time);
     // blit with sub-pixel offset for smooth scrolling
     const fx = (vx - ix) * s, fy = (vy - iy) * s;
     const sc = this.sctx;
@@ -363,14 +365,14 @@ export class Renderer {
     const area = bw * bh;
     if (this.weather === 'fog') {
       const grd = g.createLinearGradient(0, 0, 0, bh);
-      grd.addColorStop(0, 'rgba(226,232,240,0.34)');
-      grd.addColorStop(1, 'rgba(226,232,240,0.08)');
+      grd.addColorStop(0, `rgba(226,232,240,${0.34 * this.wetK})`);
+      grd.addColorStop(1, `rgba(226,232,240,${0.08 * this.wetK})`);
       g.fillStyle = grd;
       g.fillRect(0, 0, bw, bh);
       return;
     }
     const rain = this.weather === 'rain';
-    const n = Math.round(area / (rain ? 700 : 900));
+    const n = Math.round((area / (rain ? 700 : 900)) * this.wetK);
     g.fillStyle = rain ? 'rgba(206,220,240,0.55)' : 'rgba(255,255,255,0.9)';
     for (let i = 0; i < n; i++) {
       const hx = hash2(i, 1, 91), hy = hash2(i, 2, 91), hs = hash2(i, 3, 91);
@@ -429,7 +431,7 @@ export class Renderer {
     g.fillRect(x + 1 - (bob ? 1 : 0), y - 1, 1, 1);
     g.fillStyle = '#f0c8a0';
     g.fillRect(x, y - 4 - bob, 1, 1);
-    if (this.weather === 'rain') {
+    if ((this.weather === 'rain' || this.weather === 'snow') && this.wetK > 0.5) {
       g.fillStyle = UMBRELLA_COLORS[(p[i * 6 + 4] | 0) % UMBRELLA_COLORS.length];
       g.fillRect(x - 2, y - 6 - bob, 5, 1);
       g.fillRect(x - 1, y - 7 - bob, 3, 1);

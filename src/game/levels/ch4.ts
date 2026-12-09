@@ -179,9 +179,10 @@ export const CH4: LevelDef[] = [
   },
   {
     id: 37, chapter: 4, name: 'Storm Coast',
-    blurb: 'Rain lashes the coast and the harbour arena has a show at 6:10. Workers ferry home across the bay while a hundred and fifty fans ferry the other way, and nobody wants to walk far tonight.',
+    blurb: 'A storm is rolling in off the sea, and the harbour arena has a show at 6:10. Workers ferry home across the bay while a hundred and fifty fans ferry the other way. Once the rain starts, nobody wants to walk far.',
     map: L37,
-    weather: 'rain',
+    forecast: [[0, 'clear'], [30, 'rain']],
+    newThings: ['Weather can change during rush hour: check the forecast'],
     buildings: [['office', 11, 4.4, 2, 2, 200], ['arena', 11.5, 0.6, 4, 3, 0], ...street('house', 38, 14, 4, 2.4, 12), ...street('house', 38, 19, 4, 2.4, 13)],
     fans: 150,
     fanSpread: 20,

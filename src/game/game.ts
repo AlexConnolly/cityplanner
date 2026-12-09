@@ -97,7 +97,8 @@ export class Game {
     if (saved) this.plan = saved;
     this.world.net = this.plan.net;
     this.world.pads = airportPads(this.plan);
-    r.weather = def.weather ?? 'clear';
+    r.weather = def.forecast?.[0][1] ?? def.weather ?? 'clear';
+    r.wetK = 1;
     r.setWorld(this.world);
     this.tool = def.tools.find((t) => t !== 'erase') ?? 'road';
     this.fitCamera();
@@ -699,6 +700,12 @@ export class Game {
   update(dt: number) {
     this.time += dt;
     this.updateCamera(dt);
+    if (this.def.forecast) {
+      // the old weather fades out before the new one fades in, over 1.5 s each
+      const r = this.r, want = this.sim && this.phase !== 'build' ? this.sim.weather : this.def.forecast[0][1];
+      if (want !== r.weather && (r.weather === 'clear' || r.wetK <= 0)) { r.weather = want; r.wetK = 0; }
+      r.wetK = Math.min(1, Math.max(0, r.wetK + (want === r.weather ? dt : -dt) / 1.5));
+    }
     if (this.phase === 'run' && this.sim && !this.paused) {
       this.acc += dt * this.speed;
       let steps = 0;

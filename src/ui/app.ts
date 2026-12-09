@@ -9,7 +9,7 @@ import { heatFacts, HeatLayer, Fact } from '../game/analysis';
 import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL } from '../game/game';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
-import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName } from '../sim/sim';
+import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName, weatherAt, Weather, Forecast } from '../sim/sim';
 import { STOP_COST, BASE_COST } from '../sim/build';
 import { thumbnail } from './thumb';
 import { nightness } from '../render/renderer';
@@ -343,7 +343,7 @@ export class App {
       <div id="hud-top">
         <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM${def.fans ? `<br>Get ${def.fans} fans to the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` : ''}</div><div class="lv-join hidden"></div></div>
         <div class="spacer"></div>
-        <div class="panel chip clock"><div class="row"><div class="time"></div><div class="counts"><div class="home"></div>${def.fans ? '<div class="fan"></div>' : ''}</div></div><div class="bar"><div class="fill t"></div>${def.fans && (def.showTime ?? SHOW_TIME) < DEADLINE ? `<div class="mark show" style="left:${((def.showTime ?? SHOW_TIME) / DEADLINE) * 100}%" title="The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)}"></div>` : ''}</div><div class="bar"><div class="fill home h"></div></div>${def.fans ? '<div class="bar"><div class="fill fan f"></div></div>' : ''}</div>
+        <div class="panel chip clock"><div class="row"><div class="time"></div>${def.forecast ? '<div class="wx"></div>' : ''}<div class="counts"><div class="home"></div>${def.fans ? '<div class="fan"></div>' : ''}</div></div><div class="bar"><div class="fill t"></div>${wetBands(def.forecast)}${def.fans && (def.showTime ?? SHOW_TIME) < DEADLINE ? `<div class="mark show" style="left:${((def.showTime ?? SHOW_TIME) / DEADLINE) * 100}%" title="The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)}"></div>` : ''}</div><div class="bar"><div class="fill home h"></div></div>${def.fans ? '<div class="bar"><div class="fill fan f"></div></div>' : ''}</div>
         <div class="panel chip budget"><div class="row"><div class="spent"></div><div class="of">of ${fmtMoney(def.budget)}</div></div>
           <div class="bar"><div class="fill b"></div><div class="mark" style="left:${(def.star3 / def.budget) * 100}%"></div><div class="mark" style="left:${(def.star2 / def.budget) * 100}%"></div></div>
           <div class="stars"><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star3)}</span><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star2)}</span></div>
@@ -497,6 +497,11 @@ export class App {
     const q = (s: string) => this.ui.querySelector(s) as HTMLElement | null;
     const time = q('.clock .time');
     if (time) time.innerHTML = `${fmtTime(t)}<span class="ampm">PM</span>`;
+    const wx = q('.clock .wx'), fc = g.def.forecast;
+    if (wx && fc) {
+      const now = weatherAt(fc, t), next = fc.find(([at, w]) => at > t && w !== now)?.[1];
+      wx.innerHTML = wxIcon(now) + (next ? `<span>→</span>${wxIcon(next)}` : '');
+    }
     const tf = q('.clock .fill.t');
     if (tf) tf.style.width = `${Math.min(100, (t / DEADLINE) * 100)}%`;
     const total = this.workerCount(g.def);
@@ -533,7 +538,8 @@ export class App {
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
     if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit, trains and boats do not.</li>`);
-    if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
+    if (def.forecast) rules.push(`<li class="forecast"><div class="fc-strip">${[0, 15, 30, 45, 60, 90].map((m) => `<div>${wxIcon(weatherAt(def.forecast!, m), 3)}<span>${fmtTime(m)}</span></div>`).join('')}</div><span>${def.forecast.slice(1).map(([at, w]) => `<b>${WX_NAME[w]} from ${fmtTime(at)} PM.</b> ${WX_EFFECT[w]}`).join(' ')}</span></li>`);
+    else if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
     for (const z of def.zones ?? []) {
       if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roads in the orange area close ${(z.to ?? 999) < 90 ? `from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to!)} PM` : `at ${fmtTime(z.from ?? 0)} PM and stay closed`}</li>`);
       if (z.rule === 'noCars') rules.push(`<li>${ic('car', '#3b82f6')} No cars in the blue zone (buses allowed)</li>`);
@@ -804,4 +810,22 @@ function whatWentWrong(r: RunResult, g: Game) {
 
 function factLine(f: Fact | undefined) {
   return f ? `<p style="font-size:14px"><b>${f.title}.</b> ${f.line}</p>` : '';
+}
+
+const WX_COL: Record<Weather, string> = { clear: '#e8a020', rain: '#3b82f6', snow: '#6aa8e0', fog: '#8a96a8' };
+const WX_NAME: Record<Weather, string> = { clear: 'Clear', rain: 'Rain', snow: 'Snow', fog: 'Fog' };
+const WX_EFFECT: Record<Weather, string> = { clear: 'Everyone speeds up again.', rain: 'Cars and walkers slow down, and walkers open umbrellas.', snow: 'Everything is much slower.', fog: 'Cars slow down.' };
+
+function wxIcon(w: Weather, scale = 2) {
+  return pixImg(w === 'clear' ? 'sun' : w === 'fog' ? 'cloud' : w, WX_COL[w], scale);
+}
+
+/** Blue hatching on the time bar wherever the forecast says rain or snow. */
+function wetBands(fc?: Forecast) {
+  if (!fc) return '';
+  return fc.map(([at, w], i) => {
+    if (w !== 'rain' && w !== 'snow') return '';
+    const end = Math.min(DEADLINE, fc[i + 1]?.[0] ?? DEADLINE);
+    return `<div class="wet" style="left:${(at / DEADLINE) * 100}%;width:${((end - at) / DEADLINE) * 100}%" title="${WX_NAME[w]} from ${fmtTime(at)} PM"></div>`;
+  }).join('');
 }

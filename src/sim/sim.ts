@@ -15,12 +15,21 @@ export const FAN_SPREAD = 30;
 export const FAN_COLOR = 8; // fans' cars and coats are purple; everyone else picks from 0-7
 
 export type Weather = 'clear' | 'rain' | 'snow' | 'fog';
+/** (minute from 5:00, weather) pairs, in time order. */
+export type Forecast = [number, Weather][];
+
+export function weatherAt(fc: Forecast, t: number): Weather {
+  let w = fc[0][1];
+  for (const [at, x] of fc) if (t >= at) w = x;
+  return w;
+}
 
 export interface SimConfig {
   carShare: number;
   /** Drivers may leave the car for a quicker walk or ride. Off: drivers always drive when a road route exists. */
   carChoice?: boolean;
   weather: Weather;
+  forecast?: Forecast;
   seed: number;
   departSpread: number; // minutes over which offices empty
   events?: { at: number; office: number; workers: number }[];
@@ -156,16 +165,16 @@ export class Sim {
   heat = new HeatLog();
   vid = 1;
   done = false;
-  carF: number;
-  walkF: number;
+  carF = 1;
+  walkF = 1;
+  weather: Weather = 'clear';
   private rnd: () => number;
   private transitCache = new Map<string, { legs: Leg[]; t: number } | null>();
   events: string[] = [];
 
   constructor(public world: World, public plan: Plan, public cfg: SimConfig) {
     this.rnd = rng(cfg.seed);
-    this.carF = cfg.weather === 'rain' ? 0.8 : cfg.weather === 'snow' ? 0.6 : cfg.weather === 'fog' ? 0.85 : 1;
-    this.walkF = cfg.weather === 'rain' ? 0.85 : cfg.weather === 'snow' ? 0.7 : 1;
+    this.setWeather(cfg.forecast ? weatherAt(cfg.forecast, 0) : cfg.weather);
     this.walk = new WalkGrid(world, plan);
     this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
     this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
@@ -370,9 +379,21 @@ export class Sim {
 
   // ---------------------------------------------------------------- stepping
 
+  private setWeather(w: Weather) {
+    this.weather = w;
+    this.carF = w === 'rain' ? 0.8 : w === 'snow' ? 0.6 : w === 'fog' ? 0.85 : 1;
+    this.walkF = w === 'rain' ? 0.85 : w === 'snow' ? 0.7 : 1;
+    this.transitCache.clear();
+    for (const v of this.cars) if (v.type === 'car') v.vmax = VEH.car.vmax * this.carF;
+  }
+
   step() {
     if (this.done) return;
     this.t += DT;
+    if (this.cfg.forecast) {
+      const w = weatherAt(this.cfg.forecast, this.t);
+      if (w !== this.weather) this.setWeather(w);
+    }
     for (const p of this.people) this.stepPerson(p);
     this.stepVehicles(this.roads);
     this.stepVehicles(this.rails);

@@ -2,7 +2,7 @@ import { World } from '../sim/world';
 import { Plan, LineMode, StopKind } from '../sim/plan';
 import { parseMap } from '../sim/mapparse';
 import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
-import type { Weather, SimConfig } from '../sim/sim';
+import type { Weather, Forecast, SimConfig } from '../sim/sim';
 import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
 import { SHOW_TIME } from '../sim/sim';
 import type { Sim, LostCause, Person } from '../sim/sim';
@@ -44,6 +44,8 @@ export interface LevelDef {
   /** Drivers leave the car for a quicker walk or ride (eco levels). */
   carChoice?: boolean;
   weather?: Weather;
+  /** Weather that changes during the run; overrides `weather`. Clear and rain only: snow changes the ground art. */
+  forecast?: Forecast;
   departSpread?: number;
   zones?: Zone[];
   maxTrees?: number;
@@ -87,7 +89,7 @@ export function joinShare(def: LevelDef) {
 }
 
 export function simConfig(def: LevelDef, seed = 1): SimConfig {
-  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread, showTime: def.showTime };
+  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', forecast: def.forecast, seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread, showTime: def.showTime };
 }
 
 export const VEHICLE_COST: Record<LineMode, number> = { bus: 4000, train: 15000, intercity: 30000, ferry: 8000, air: 35000 };
