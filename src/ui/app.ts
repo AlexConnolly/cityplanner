@@ -5,6 +5,8 @@ import { LEVELS, CHAPTERS, levelById } from '../game/levels';
 import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
 import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
+import { heatFacts, HeatLayer, Fact } from '../game/analysis';
+import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL } from '../game/game';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
 import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName } from '../sim/sim';
@@ -218,6 +220,7 @@ export class App {
     this.screen = 'menu';
     this.game = null;
     this.ui.innerHTML = '';
+    this.ui.classList.remove('heat-mode');
     if (!this.demo) {
       const def = levelById(30)!;
       const d = new Game(def, this.r, { changed() {}, tick() {}, finished() {}, toast() {}, tip() {} });
@@ -257,6 +260,7 @@ export class App {
     this.screen = 'picker';
     if (this.game) { this.game = null; this.showMenuBackground(); }
     this.ui.innerHTML = '';
+    this.ui.classList.remove('heat-mode');
     const firstOpen = LEVELS.filter((l) => unlocked(l.id) && !save.levels[l.id]?.done)[0];
     if (chapter) this.pickerChapter = chapter;
     else if (firstOpen) this.pickerChapter = firstOpen.chapter;
@@ -316,6 +320,7 @@ export class App {
   startLevel(def: LevelDef, keepDesign = true) {
     this.screen = 'game';
     this.ui.innerHTML = '';
+    this.ui.classList.remove('heat-mode');
     const savedJ = keepDesign ? save.designs[def.id] : undefined;
     let saved = undefined;
     if (savedJ) { try { saved = planFromJSON(savedJ); } catch { saved = undefined; } }
@@ -442,6 +447,7 @@ export class App {
         <button class="${sp === 1 ? 'on' : ''}" data-s="1" title="Normal speed">${pixImg('play', sp === 1 ? '#fff' : '#24324a', 3)}</button>
         <button class="${sp === 3 ? 'on' : ''}" data-s="3" title="Fast">${pixImg('ff', sp === 3 ? '#fff' : '#24324a', 3)}</button>
         <button class="${sp === 8 ? 'on' : ''}" data-s="8" title="Fastest">${pixImg('fff', sp === 8 ? '#fff' : '#24324a', 3)}</button></div>
+        ${g.def.id >= HEAT_LIVE_LEVEL ? `<button class="btn heat-live ${g.heatLive ? 'on' : ''}" data-a="heat" title="Show where traffic builds up (H)"><span class="sw">${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')}</span> Heat (H)</button>` : ''}
         <button class="btn" data-a="stop">${pixImg('stop', '#24324a', 2)} Back to building</button>`;
       go.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
         const s = +(b as HTMLElement).dataset.s!;
@@ -450,6 +456,7 @@ export class App {
         this.renderGo();
       }));
       go.querySelector('[data-a=stop]')!.addEventListener('click', () => { sfx('click'); g.stopRun(); });
+      go.querySelector('[data-a=heat]')?.addEventListener('click', () => { sfx('toggle'); g.heatLive = !g.heatLive; this.renderGo(); });
     } else go.innerHTML = '';
     this.fitBar();
   }
@@ -595,16 +602,24 @@ export class App {
   }
 
   private finished(r: RunResult) {
-    const g = this.game!;
-    const def = g.def;
+    const def = this.game!.def;
     const firstClear = record(def.id, r.stars, r.cost);
     const starsAfter = totalStars();
     const rankUp = r.success && rank(starsAfter - r.stars) !== rank(starsAfter);
-    const next = levelById(def.id + 1);
     setTimeout(() => {
       sfx(r.success ? 'win' : 'lose');
       audio.fadeMusicTo(0.25, 0.3);
       setTimeout(() => audio.fadeMusicTo(1, 2), 4500);
+      this.showResult(r, firstClear, rankUp, true);
+    }, 600);
+  }
+
+  private showResult(r: RunResult, firstClear: boolean, rankUp: boolean, first: boolean) {
+    const g = this.game!;
+    const def = g.def;
+    const starsAfter = totalStars();
+    const next = levelById(def.id + 1);
+    {
       const starImg = pixIcon('star', '#f6b93b', 8);
       const goals = [
         { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },
@@ -623,17 +638,21 @@ export class App {
           <div class="stat"><div class="v">${fmtMoney(r.cost)}</div><div class="l">Spent</div></div>
           ${r.fans.total ? '' : `<div class="stat"><div class="v">${Math.round(r.avgTrip)} min</div><div class="l">Avg trip</div></div>`}
         </div>
-        <div style="display:flex;gap:14px;justify-content:center;margin-top:10px;font-weight:800;font-size:13px;color:var(--ink-soft)">
-          <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span></div>
+        <div style="display:flex;gap:14px;justify-content:center;align-items:center;margin-top:10px;font-weight:800;font-size:13px;color:var(--ink-soft)">
+          <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span>${r.success ? `<button class="btn small heat-btn" data-a="heat">${pixImg('fire', '#24324a', 2)} Heatmap</button>` : ''}</div>
         <div class="goals">${goals.map((x) => `<div class="goal ${x.ok ? 'ok' : 'no'}">${pixImg(x.ok ? 'check' : 'cross', x.ok ? '#1b7f5e' : '#5b6b84', 3)} ${x.t}</div>`).join('')}</div>
         ${!r.success && r.failReasons.length > 1 ? `<p style="font-size:14px">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
-        ${!r.success ? (r.causes.length ? whatWentWrong(r, g) : `<p style="font-size:14px">${failHint(r)}</p>`) : ''}
+        ${!r.success ? (r.causes.length ? whatWentWrong(r, g) : factLine(g.sim ? heatFacts(g.sim, 'traffic')[0] : undefined)) : ''}
         ${rankUp ? `<p style="text-align:center;font-family:Pix;font-size:20px;color:var(--accent-d)">Promoted to ${rank(starsAfter)}!</p>` : ''}
-        <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn ${r.success ? '' : 'primary'}" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#24324a', 3)}</button>` : ''}</div>`);
+        <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success ? '' : `<button class="btn primary" data-a="heat">${pixImg('fire', '#24324a', 2)} Show me where</button>`}${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#24324a', 3)}</button>` : ''}</div>`);
       w.dataset.sticky = '1';
       this.bindButtons(w);
-      if (r.success) for (let i = 0; i < r.stars; i++) setTimeout(() => sfx('star', { rate: 1 + i * 0.12 }), 200 + i * 260 + 120);
-      if (firstClear && next && !save.levels[next.id]) setTimeout(() => sfx('unlock'), 1200);
+      if (first && r.success) for (let i = 0; i < r.stars; i++) setTimeout(() => sfx('star', { rate: 1 + i * 0.12 }), 200 + i * 260 + 120);
+      if (first && firstClear && next && !save.levels[next.id]) setTimeout(() => sfx('unlock'), 1200);
+      w.querySelector('[data-a=heat]')!.addEventListener('click', () => {
+        this.closeModal(w);
+        this.showHeat(r, r.failReasons.some((f) => f.startsWith('Emissions')) || (r.success && def.maxCo2 !== undefined) ? 'carbon' : 'traffic', () => this.showResult(r, firstClear, rankUp, false));
+      });
       const pins = r.causes.slice(0, 2).map((c) => c.at);
       w.querySelector('[data-a=edit]')!.addEventListener('click', () => { this.closeModal(w); g.stopRun(); g.pins = pins; });
       w.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => b.addEventListener('click', () => {
@@ -642,7 +661,36 @@ export class App {
       }));
       w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
       w.querySelector('[data-a=next]')?.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.startLevel(next!)); });
-    }, 600);
+    }
+  }
+
+  /** The after-run heatmap: layer tabs, the top three facts (click to look), and the way back. */
+  private showHeat(r: RunResult, layer: HeatLayer, back: () => void) {
+    const g = this.game!;
+    g.setHeat(layer);
+    this.ui.querySelector('#heatui')?.remove();
+    const el = document.createElement('div');
+    el.id = 'heatui';
+    const title: Record<HeatLayer, string> = { traffic: 'Where people lost time', choices: 'How people chose to travel', carbon: 'Where the CO₂ came from' };
+    const legend: Record<HeatLayer, string> = {
+      traffic: `Free ${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')} Stuck`,
+      choices: `<i style="background:#f08a3c"></i> cars <i style="background:#4f8ff0"></i> riders <i style="background:#34c778"></i> walkers`,
+      carbon: `<i style="background:#967 ;background:rgba(150,110,200,.8)"></i> bigger cloud, more CO₂`,
+    };
+    const facts = g.facts;
+    el.innerHTML = `<div class="heat-tabs panel">${(['traffic', 'choices', 'carbon'] as HeatLayer[]).map((l) => `<button class="${l === layer ? 'on' : ''}" data-l="${l}">${cap(l)}</button>`).join('')}</div>
+      <div class="heat-facts panel"><div class="kicker">Heatmap · ${layer}</div><h4>${title[layer]}</h4>
+        ${facts.length ? facts.map((f, i) => `<button class="hfact" data-f="${i}"><span class="n" style="background:${TONE_COL[f.tone]}">${i + 1}</span><span class="tx"><b>${f.title}</b><span>${f.line}</span></span></button>`).join('') : '<p class="hnone">Nothing held anyone up.</p>'}
+        <div class="hlegend">${legend[layer]}</div></div>
+      <div class="heat-actions"><button class="btn" data-a="back">Back to results</button><button class="btn primary" data-a="edit">Edit design</button></div>`;
+    this.ui.appendChild(el);
+    this.ui.classList.add('heat-mode');
+    this.bindButtons(el);
+    el.querySelectorAll<HTMLElement>('[data-l]').forEach((b) => b.addEventListener('click', () => { sfx('click'); this.showHeat(r, b.dataset.l as HeatLayer, back); }));
+    el.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.addEventListener('click', () => { const f = facts[+b.dataset.f!]; g.focus(f.at.x, f.at.y); }));
+    const close = () => { el.remove(); this.ui.classList.remove('heat-mode'); };
+    el.querySelector('[data-a=back]')!.addEventListener('click', () => { close(); g.setHeat(null); back(); });
+    el.querySelector('[data-a=edit]')!.addEventListener('click', () => { const pins = facts.slice(0, 2).map((f) => f.at); close(); g.stopRun(); g.pins = pins; });
   }
 
   pauseMenu() {
@@ -731,10 +779,10 @@ const PERSON_WORD = (n: number) => `${n} ${n === 1 ? 'person was' : 'people were
 function causeText(c: LostCause, g: Game): [string, string] {
   const late = c.fans === c.late ? `${c.late} ${c.late === 1 ? 'fan' : 'fans'} missed the show` : c.fans ? `${PERSON_WORD(c.late)}, ${c.fans} of them fans` : PERSON_WORD(c.late), m = `${Math.max(1, Math.round(c.minutes))} min`;
   switch (c.kind) {
-    case 'junction': return ['Junction jammed', `${late}. Crossing traffic takes turns here, so cars queued about ${m}. A raised road skips the junction.`];
+    case 'junction': return ['Junction jammed', `${late}. They lost about ${m} in the queue back from this junction.`];
     case 'cross': return ['Walkers crossing held the traffic', `${late}. Cars waited about ${m} for the crowd to cross.`];
     case 'closure': return ['Road closed', `${late}. They were held about ${m} at the closure.`];
-    case 'jam': return ['Traffic queued on this road', `${late}. They sat in the queue about ${m}.`];
+    case 'jam': return ['Traffic queued on this road', `${late}. They lost about ${m} in the queue here.`];
     case 'stop': {
       const s = g.plan.stops.get(c.ref!);
       return [`${s ? stopName(g.plan, s) : 'A stop'} could not keep up`, `${late}. They waited about ${m} for a ride.`];
@@ -742,7 +790,7 @@ function causeText(c: LostCause, g: Game): [string, string] {
     case 'exit': return ['Cars stuck in the office car park', `${late}. They waited about ${m} to join the busy road outside.`];
     case 'noway': return ['No way home', `${c.late} ${c.late === 1 ? 'person' : 'people'} could not get home at all.`];
     default: return [c.mode === 'car' ? 'The drive was too long' : c.mode === 'transit' ? 'The trip was too long' : 'Too far to walk',
-      `${late}. ${c.mode === 'car' ? 'They drove' : c.mode === 'transit' ? 'They took a line' : 'They walked'} the whole way with nothing in the way.`];
+      `${late}. ${c.mode === 'car' ? 'They drove' : c.mode === 'transit' ? 'They took a line' : 'They walked'} the whole way and nothing held them up.`];
   }
 }
 
@@ -754,9 +802,6 @@ function whatWentWrong(r: RunResult, g: Game) {
   return `<div class="causes"><h4>What went wrong</h4>${rows}<div class="cause ok"><span class="n">${pixImg('check', '#fff', 2)}</span><div class="tx"><b>${r.fans.total ? 'Everyone else made it' : 'Everyone else got home'}</b><span>${r.fans.total ? `${r.onTime} of ${r.total} workers home and ${r.fans.onTime} of ${r.fans.total} fans at the show on time.` : `${r.onTime} of ${r.total} on time.`}</span></div></div></div>`;
 }
 
-function failHint(r: RunResult) {
-  if (r.stuck > 0) return 'Some workers could not find any way home. Hover the red markers and connect those offices.';
-  if (r.byMode.walk > r.byMode.car + r.byMode.transit) return 'Most people walked. Give them a faster way home.';
-  if (r.byMode.car > r.total * 0.6) return 'Traffic jams slowed the cars. Try more routes, flyovers, or transit.';
-  return 'Watch the run to see where people get stuck, then adjust your design.';
+function factLine(f: Fact | undefined) {
+  return f ? `<p style="font-size:14px"><b>${f.title}.</b> ${f.line}</p>` : '';
 }

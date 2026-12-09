@@ -12,6 +12,7 @@ import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySte
 export type { RunResult };
 import { sfx } from '../audio';
 import { clamp, fmtTime } from '../util';
+import { heatFacts, HeatLayer, Fact } from './analysis';
 
 export type Phase = 'build' | 'run' | 'done';
 
@@ -72,6 +73,21 @@ export class Game {
   fitScale = 2;
   keys = new Set<string>();
   result: RunResult | null = null;
+  /** The after-run heatmap layer on show, and its numbered facts. */
+  heat: HeatLayer | null = null;
+  facts: Fact[] = [];
+  /** Live traffic heat during the run (from level 21, H). */
+  heatLive = false;
+
+  setHeat(layer: HeatLayer | null) {
+    if (layer && !this.heat) {
+      // the whole map, nudged right of the facts panel
+      const d = (-180 * this.r.dpr) / (32 * this.fitScale);
+      this.camTarget = { x: this.world.W / 2 + d, y: this.world.H / 2 + 0.6 - d, scale: this.fitScale };
+    }
+    this.heat = layer;
+    this.facts = layer && this.sim ? heatFacts(this.sim, layer, this.result?.causes.map((c) => c.at)) : [];
+  }
 
   constructor(public def: LevelDef, public r: Renderer, public hooks: GameHooks, saved?: Plan) {
     this.world = makeWorld(def);
@@ -614,6 +630,7 @@ export class Game {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.shiftKey ? this.redo() : this.undo(); e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && k === 'y') { this.redo(); e.preventDefault(); return; }
+    if (k === 'h' && this.phase === 'run' && this.def.id >= HEAT_LIVE_LEVEL) { this.heatLive = !this.heatLive; sfx('toggle'); this.hooks.changed(); return; }
     this.keys.add(k);
     if (k === 'escape') { if (this.anchor || this.lineDraft || this.stroke) { this.cancelDraft(); return; } }
     if (k === 'enter' && this.lineDraft) { this.finishLine(); return; }
@@ -664,6 +681,7 @@ export class Game {
   }
 
   stopRun() {
+    this.setHeat(null);
     this.sim = null;
     this.phase = 'build';
     this.result = null;
@@ -768,7 +786,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); this.heatPins(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -918,6 +936,7 @@ export class Game {
 
   private overlay(g: CanvasRenderingContext2D, view: { x: number; y: number }) {
     const sp = this.screenFn(view);
+    if (this.sim && (this.heat || (this.heatLive && this.phase === 'run'))) { this.drawHeat(g, sp, this.heat ?? 'live'); if (this.heat) return; }
     // Lines tool: wash the world out so the stops stand out
     const focus = this.phase === 'build' && this.tool === 'line';
     if (focus) {
@@ -1087,7 +1106,7 @@ export class Game {
 
   /** During the run: how many workers are queuing to drive out of each office, and how many have no way home. */
   private officeLabels(sc: CanvasRenderingContext2D, toPx: (x: number, y: number) => [number, number]) {
-    if (!this.sim) return;
+    if (!this.sim || this.heat) return;
     const queued = new Map<Building, number>(), lost = new Map<Building, number>();
     for (const p of this.sim.people) {
       if (p.state === 'parkwait') queued.set(p.office, (queued.get(p.office) ?? 0) + 1);
@@ -1112,6 +1131,116 @@ export class Game {
         y += h + 3 * dpr;
       }
     }
+  }
+
+  /** The heatmap: a dark wash, then the layer's marks on the roads, lines and streets. */
+  private drawHeat(g: CanvasRenderingContext2D, sp: (x: number, y: number, h?: number) => [number, number], mode: HeatLayer | 'live') {
+    const sim = this.sim!, heat = sim.heat;
+    g.fillStyle = mode === 'live' ? 'rgba(18,24,38,0.22)' : 'rgba(18,24,38,0.55)';
+    g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+    if (mode === 'live') g.globalAlpha = 0.8;
+    const [x0, y0] = sp(0, 0), [x1, y1] = sp(1, 0), tw = Math.hypot(x1 - x0, y1 - y0);
+    const seg = (e: { pts: Pt3[]; cum: number[] }, a: number, b: number) => {
+      const p = sampleAt(e.pts, e.cum, a), q = sampleAt(e.pts, e.cum, b);
+      g.beginPath(); g.moveTo(...sp(p.x, p.y, p.h)); g.lineTo(...sp(q.x, q.y, q.h)); g.stroke();
+    };
+    g.lineCap = 'round';
+    if (mode === 'traffic' || mode === 'live') {
+      // live: car-minutes lost per tile in the last few minutes; after the run: minutes each car lost per tile
+      const steps = mode === 'live' ? [0.4, 1.5, 4] : [0.1, 0.35, 1];
+      for (const h of heat.edges.values()) {
+        if (!h.cars && mode !== 'live') continue;
+        const arr = mode === 'live' ? h.live : h.lost, len = h.e.cum[h.e.cum.length - 1];
+        for (let i = 0; i < arr.length; i++) {
+          const v = mode === 'live' ? arr[i] : arr[i] / Math.max(1, h.cars);
+          if (mode === 'live' && v < 0.05) continue;
+          const k = v < steps[0] ? 0 : v < steps[1] ? 1 : v < steps[2] ? 2 : 3;
+          g.strokeStyle = HEAT_COL[k];
+          g.lineWidth = tw * (mode === 'live' ? 0.2 : k === 3 ? 0.5 : 0.36);
+          seg(h.e, i, Math.min(len, i + 1));
+          if (k === 3) {
+            const p = sampleAt(h.e.pts, h.e.cum, Math.min(len, i + 0.5)), [cx, cy] = sp(p.x, p.y, p.h);
+            g.fillStyle = 'rgba(224,68,58,0.22)';
+            g.beginPath(); g.ellipse(cx, cy, tw * 1.1, tw * 0.6, 0, 0, Math.PI * 2); g.fill();
+          }
+        }
+      }
+      // queues off the road: car parks in red, stops in blue, bigger for more minutes waited
+      if (mode === 'traffic') {
+        const spots: [Pt, number, string][] = [];
+        for (const [id, e] of heat.exits) if (e.n) spots.push([this.world.buildings[id].door, e.wait, '224,68,58']);
+        for (const [id, st] of heat.stops) { const s = this.plan.stops.get(id); if (s && st.riders) spots.push([s, st.wait, '79,143,240']); }
+        const top = Math.max(1, ...spots.map((x) => x[1]));
+        for (const [at, w, rgb] of spots) {
+          const r = tw * (0.6 + 2.2 * Math.sqrt(w / top)), [cx, cy] = sp(at.x, at.y);
+          for (const [k, a] of [[1, 0.28], [0.6, 0.42], [0.3, 0.65]]) {
+            g.fillStyle = `rgba(${rgb},${a})`;
+            g.beginPath(); g.ellipse(cx, cy, r * k, r * k * 0.55, 0, 0, Math.PI * 2); g.fill();
+          }
+        }
+      }
+    } else if (mode === 'choices') {
+      let top = 1;
+      for (const v of heat.walk.values()) top = Math.max(top, v);
+      for (const [k, v] of heat.walk) {
+        const x = k % 4096, y = Math.floor(k / 4096);
+        g.fillStyle = `rgba(52,199,120,${0.15 + 0.6 * Math.sqrt(v / top)})`;
+        g.beginPath(); g.moveTo(...sp(x, y)); g.lineTo(...sp(x + 1, y)); g.lineTo(...sp(x + 1, y + 1)); g.lineTo(...sp(x, y + 1)); g.fill();
+      }
+      let cars = 1;
+      for (const h of heat.edges.values()) cars = Math.max(cars, h.cars);
+      g.strokeStyle = '#f08a3c';
+      for (const h of heat.edges.values()) {
+        if (!h.cars) continue;
+        g.lineWidth = tw * (0.1 + 0.55 * Math.sqrt(h.cars / cars));
+        seg(h.e, 0, h.e.cum[h.e.cum.length - 1]);
+      }
+      let riders = 1;
+      for (const v of heat.hops.values()) riders = Math.max(riders, v);
+      g.strokeStyle = '#4f8ff0';
+      for (const run of sim.runs) run.hops.forEach((hop, hi) => {
+        const n = heat.hops.get(`${run.line.id}:${hi}`) ?? 0;
+        if (!n) return;
+        const pts = hopPolyline(hop);
+        g.lineWidth = tw * (0.1 + 0.55 * Math.sqrt(n / riders));
+        g.beginPath();
+        pts.forEach((p, i) => (i ? g.lineTo(...sp(p.x, p.y, p.h + 0.1)) : g.moveTo(...sp(p.x, p.y, p.h + 0.1))));
+        g.stroke();
+      });
+    } else {
+      let top = 1e-6;
+      for (const h of heat.edges.values()) for (let i = 0; i < h.co2Car.length; i++) top = Math.max(top, h.co2Car[i] + h.co2Bus[i]);
+      for (const h of heat.edges.values()) {
+        const len = h.e.cum[h.e.cum.length - 1];
+        for (let i = 0; i < h.co2Car.length; i++) {
+          const v = (h.co2Car[i] + h.co2Bus[i]) / top;
+          if (v < 0.02) continue;
+          const p = sampleAt(h.e.pts, h.e.cum, Math.min(len, i + 0.5)), [cx, cy] = sp(p.x, p.y, p.h), r = tw * (0.3 + 1.1 * Math.sqrt(v));
+          g.fillStyle = `rgba(150,110,200,${0.18 + 0.35 * v})`;
+          g.beginPath(); g.ellipse(cx, cy, r, r * 0.55, 0, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+    g.lineCap = 'butt';
+    g.lineWidth = 1;
+    g.globalAlpha = 1;
+  }
+
+  /** Numbered pins on the heatmap's facts, at a fixed screen size. */
+  private heatPins(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
+    if (!this.heat) return;
+    const dpr = this.r.dpr;
+    this.facts.forEach((f, i) => {
+      const [x, y] = toPx(f.at.x, f.at.y);
+      const col = TONE_COL[f.tone], cy = y - 30 * dpr;
+      sc.strokeStyle = '#fff'; sc.lineWidth = 2 * dpr;
+      sc.beginPath(); sc.moveTo(x, y); sc.lineTo(x, cy); sc.stroke();
+      sc.fillStyle = '#fff'; sc.beginPath(); sc.arc(x, y, 4 * dpr, 0, Math.PI * 2); sc.fill();
+      sc.fillStyle = col; sc.lineWidth = 2.5 * dpr;
+      sc.beginPath(); sc.arc(x, cy, 13 * dpr, 0, Math.PI * 2); sc.fill(); sc.stroke();
+      sc.fillStyle = '#fff'; sc.font = `900 ${15 * dpr}px Nunito, sans-serif`; sc.textAlign = 'center'; sc.textBaseline = 'middle';
+      sc.fillText(String(i + 1), x, cy + dpr);
+    });
   }
 
   /** Lines tool: a bright marker over every stop, at a fixed screen size. */
@@ -1212,6 +1341,9 @@ export class Game {
 }
 
 const CAUSE_COL = ['#b63b33', '#e7a91e'];
+export const HEAT_LIVE_LEVEL = 21;
+export const HEAT_COL = ['#4fc36b', '#f2c14e', '#f08a3c', '#e0443a'];
+export const TONE_COL: Record<Fact['tone'], string> = { red: '#d9473c', amber: '#e08a1e', blue: '#3a7bd5', ink: '#24324a', co2: '#7a5aa6' };
 const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60] };
 const ZONE_LABEL: Record<Exclude<ZoneRule, 'closure'>, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', noBuild: 'No building' };
 

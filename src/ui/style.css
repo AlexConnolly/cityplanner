@@ -259,3 +259,24 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .fade-black { position: fixed; inset: 0; background: #0e1420; pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
 .fade-black.on { opacity: 1; }
 .loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #1b2436; color: #fff; font-family: 'Pix'; font-size: 22px; }
+
+/* heatmap */
+#heatui .heat-tabs { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); display: flex; gap: 4px; padding: 5px; z-index: 5; }
+#heatui .heat-tabs button { padding: 8px 18px; border-radius: 9px; font-weight: 900; font-size: 16px; color: var(--ink); }
+#heatui .heat-tabs button.on { background: var(--ink); color: #fff; }
+#heatui .heat-facts { position: fixed; left: 18px; top: 18px; width: 330px; padding: 14px 16px; z-index: 5; }
+#heatui .heat-facts h4 { margin: 2px 0 6px; font-size: 17px; font-weight: 900; }
+#heatui .kicker { font-family: 'Nunito'; font-weight: 900; font-size: 12px; color: var(--accent-ink); letter-spacing: 0.1em; text-transform: uppercase; }
+.hfact { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 8px 10px; margin-top: 7px; border-radius: 10px; background: var(--paper-2); border: 2px solid transparent; }
+.hfact:hover { border-color: var(--accent); }
+.hfact .n { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-weight: 900; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.hfact .tx { display: flex; flex-direction: column; font-size: 14px; }
+.hfact .tx span { color: var(--ink-soft); font-weight: 700; font-size: 13px; }
+.hnone { font-size: 14px; color: var(--ink-soft); }
+.hlegend { display: flex; align-items: center; gap: 5px; margin-top: 12px; font-weight: 800; font-size: 12px; color: var(--ink-soft); flex-wrap: wrap; }
+.hlegend i, .heat-live .sw i { display: inline-block; width: 18px; height: 8px; border-radius: 2px; }
+.heat-live .sw { display: inline-flex; gap: 2px; margin-right: 4px; }
+.heat-live.on { background: var(--ink); color: #fff; }
+#heatui .heat-actions { position: fixed; right: 18px; bottom: 18px; display: flex; gap: 10px; z-index: 5; }
+.heat-mode > :not(#heatui) { visibility: hidden; }
+.heat-btn { font-size: 14px; padding: 4px 10px; margin-left: 4px; }

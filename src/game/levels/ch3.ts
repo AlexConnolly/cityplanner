@@ -31,7 +31,7 @@ export const CH3: LevelDef[] = [
     tools: ['rail', 'station', 'line', 'path', 'erase'],
     carShare: 0,
     hints: ['Draw rail like a road, then place a station on it near each end.', 'Each train carries 120 people.', 'Ground-level rail blocks walkers. People reach stations from either side.'],
-    newThings: ['Railways, stations and trains'],
+    newThings: ['Railways, stations and trains', 'Heatmap: press H in rush hour to see where traffic builds up'],
     solution: [
       { draw: 'rail', pts: [[3.5, 10], [44, 10]] },
       { stop: 'station', at: [5.5, 10] },

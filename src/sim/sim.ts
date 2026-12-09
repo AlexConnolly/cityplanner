@@ -5,6 +5,7 @@ import { WalkGrid, WALK_SPEED, MinHeap } from './walk';
 import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route, JUNCTION_CLEAR } from './links';
 import { sampleAt, segX, cumulative } from './geom';
 import { rng } from '../util';
+import { HeatLog, turnOf } from './heat';
 
 export const DT = 1 / 60; // minutes per step
 export const DEADLINE = 90; // 6:30pm
@@ -81,6 +82,8 @@ export interface Person {
   routesAt?: number; // when routes were last planned: a driver stuck in the car park picks again with the traffic as it is
   /** Minutes lost per cause key. */
   lost: Map<number, number>;
+  /** The trip times this person compared when choosing how to get home. */
+  seen?: { walk?: number; car?: number; transit?: number };
 }
 
 export interface LostCause {
@@ -150,6 +153,7 @@ export class Sim {
   access = new Map<number, EdgePos[]>(); // building id -> every road its cars may arrive by
   exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
   co2 = 0;
+  heat = new HeatLog();
   vid = 1;
   done = false;
   carF: number;
@@ -229,6 +233,8 @@ export class Sim {
     const walkT = this.walk.timeFrom(homeField, from) / this.walkF;
     const walkCost = walkT <= 20 ? walkT : 20 + (walkT - 20) * 1.4;
     let best: { legs: Leg[]; mode: Person['mode']; cost: number } | null = null;
+    const seen: Person['seen'] = isOffice && !p.seen ? (p.seen = {}) : undefined;
+    if (seen && isFinite(walkT)) seen.walk = walkT;
     if (isFinite(walkT)) best = { legs: [{ k: 'walk', to: p.home.door, key: homeKey }], mode: 'walk', cost: walkCost };
     // car
     if (p.drives && isOffice) {
@@ -240,6 +246,7 @@ export class Sim {
           // a queue for the car park exits shows up as extra minutes before the drive even starts
           const queue = this.people.reduce((n, q) => n + (q.state === 'parkwait' && q.office === p.office ? 1 : 0), 0);
           const c = (r.time / this.carF + 1.5 + queue / (2.4 * Math.max(1, this.exits.get(p.office.id)?.length ?? 1))) * 1.2;
+          if (seen) seen.car = c / 1.2;
           if (!this.cfg.carChoice) return { legs: [{ k: 'drive' }], mode: 'car' };
           if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
         }
@@ -247,6 +254,7 @@ export class Sim {
     }
     // transit
     const tr = this.transitPlan(p, from, isOffice);
+    if (seen && tr) seen.transit = tr.t;
     if (tr && (!best || tr.t < best.cost)) best = { legs: tr.legs, mode: 'transit', cost: tr.t };
     return best;
   }
@@ -370,7 +378,9 @@ export class Sim {
     this.stepVehicles(this.rails);
     for (const run of this.runs) for (const v of run.vehicles) if (v.type === 'ferry' || v.type === 'plane') this.stepFree(v);
     for (const run of this.runs) for (const v of run.vehicles) if (v.atStop) this.stepDwell(v);
-    if (Math.floor(this.t / DT) % 60 === 0) this.updateCongestion();
+    const k = Math.round(this.t / DT);
+    if (k % 60 === 0) { this.updateCongestion(); this.heat.fadeLive(0.8); }
+    if (k % 30 === 0) for (const p of this.people) if (p.state === 'walk') this.heat.walker(p);
     const remaining = this.people.some((p) => p.state !== 'home' && p.state !== 'stuck');
     if (this.t >= 0 && !remaining) this.done = true;
     if (this.t >= END_TIME) this.done = true;
@@ -431,9 +441,13 @@ export class Sim {
       const s = this.plan.stops.get(leg.from)!;
       p.x = s.x; p.y = s.y;
       if (!this.stopWait.has(leg.from)) this.stopWait.set(leg.from, []);
-      this.stopWait.get(leg.from)!.push(p);
+      const q = this.stopWait.get(leg.from)!;
+      q.push(p);
+      this.heat.stopQueue(leg.from, q.length, this.t);
     } else {
       p.state = 'parkwait';
+      p.waitSince = this.t;
+      this.heat.exitIn(p.office.id, this.t);
       this.trySpawnCar(p);
     }
   }
@@ -571,6 +585,7 @@ export class Sim {
     if (!p.routes || this.t - (p.routesAt ?? -9) > 1) { p.routes = this.carRoutes(p); p.routesAt = this.t; }
     if (!p.routes.length) {
       // roads changed under us (closure): walk instead
+      if (p.state === 'parkwait') this.heat.exitOut(p.office.id, this.t - p.waitSince);
       p.legs = [{ k: 'walk', to: p.home.door, key: 'b' + p.home.id }];
       p.leg = 0; p.mode = 'walk';
       this.startLeg(p);
@@ -590,8 +605,10 @@ export class Sim {
       waitJ: 0, dwell: 0, color: p.color, x: 0, y: 0, h: 0, ang: 0, alive: true,
     };
     insertSorted(link.lanes[lane], v);
+    ((link as any).heat ??= this.heat.edge(link.e)).cars++;
     (v as any).person = p;
     p.veh = v;
+    this.heat.exitOut(p.office.id, this.t - p.waitSince);
     p.state = 'drive';
     this.cars.push(v);
     this.placeVeh(v);
@@ -621,6 +638,7 @@ export class Sim {
         m.follow = this.t + follow;
         m.clear = this.t + clear;
         box.push(m);
+        if (g === this.roads) this.heat.junction(node, v.waitJ, turnOf(m.a, m.b));
         (v as any).granted = node;
         q.splice(i--, 1);
       }
@@ -658,6 +676,7 @@ export class Sim {
           (v as any).granted = undefined;
           v.waitJ = 0;
           nl.lanes[nlane].push(v);
+          if (g === this.roads && v.type === 'car') ((nl as any).heat ??= this.heat.edge(nl.e)).cars++;
         }
         for (const v of lane) this.placeVeh(v);
       }
@@ -704,7 +723,7 @@ export class Sim {
           if (l.len - v.p < 0.6) {
             let q = this.queues.get(node);
             if (!q) this.queues.set(node, (q = []));
-            if (!q.includes(v)) q.push(v);
+            if (!q.includes(v)) { q.push(v); if (g === this.roads) this.heat.queueAt(node, q.length, this.t); }
           }
           limit = l.len - 0.05;
           cause = C_JUNCTION * CK + node;
@@ -748,8 +767,12 @@ export class Sim {
     }
     v.p = Math.min(v.p + v.v * DT, Math.max(v.p, limit));
     l.vSum += v.v; l.vN++;
-    if (v.type === 'car') this.co2 += v.v * DT;
-    else if (v.type === 'bus') this.co2 += v.v * DT * 2.5;
+    const co2 = v.type === 'car' ? v.v * DT : v.type === 'bus' ? v.v * DT * 2.5 : 0;
+    this.co2 += co2;
+    if (g === this.roads) {
+      const vfree = v.vmax * (l.vmax / SPEED_ROAD_REF(l));
+      this.heat.road((l as any).heat ??= this.heat.edge(l.e), l.dir === 1 ? v.p : l.len - v.p, this.t, DT, Math.min(1, v.v / vfree), co2, v.type === 'bus');
+    }
   }
 
   private reroute(v: Veh, l: Link) {
@@ -886,12 +909,13 @@ export class Sim {
     if (v.dwell > 0) return;
     // depart toward the next stop
     const hop = run.hops[v.hop];
-    if (v.type === 'ferry' || v.type === 'plane') { v.atStop = false; v.fs = 0; return; }
+    if (v.type === 'ferry' || v.type === 'plane') { this.departed(v, sid); v.atStop = false; v.fs = 0; return; }
     const r = hop.route!;
     const first = r.links[0];
     const lane = 0;
     // wait at the stop until the line's previous vehicle has pulled away; cars just make room as usual
     if (first.lanes[lane].some((u) => u !== v && (u as TVeh).run === run && u.p - u.len - MIN_GAP < r.startP - 0.01 && r.startP - v.len - MIN_GAP < u.p - 0.01)) return;
+    this.departed(v, sid);
     v.atStop = false;
     v.alive = true;
     v.route = r.links;
@@ -903,6 +927,13 @@ export class Sim {
     v.v = 0;
     insertSorted(first.lanes[lane], v);
     this.placeVeh(v);
+  }
+
+  private departed(v: TVeh, sid: number) {
+    if (!v.alive) return;
+    const k = `${v.run.line.id}:${v.hop}`;
+    this.heat.hops.set(k, (this.heat.hops.get(k) ?? 0) + v.pax.length);
+    if (v.pax.length >= v.cap && this.stopWait.get(sid)?.length) this.heat.stop(sid).full++;
   }
 
   private board(v: TVeh, run: LineRun, sid: number, visit: LineRun['visits'][number]) {
@@ -936,6 +967,10 @@ export class Sim {
           leg.line = run.line.id;
           q.splice(i--, 1);
           v.pax.push(p);
+          const h = this.heat.stop(sid);
+          h.riders++;
+          h.wait += this.t - p.waitSince;
+          h.queue = q.length;
           p.state = 'ride';
           p.veh = v;
           v.dwell += 0.015;
@@ -1234,7 +1269,7 @@ function segFrac(path: Pt[], p: Pt & { pi: number }) {
   return Math.hypot(p.x - a.x, p.y - a.y) / L;
 }
 
-function posOnEdge(e: NetEdge, s: number) {
+export function posOnEdge(e: NetEdge, s: number) {
   const q = sampleAt(e.pts, e.cum, s);
   return { x: q.x, y: q.y };
 }
