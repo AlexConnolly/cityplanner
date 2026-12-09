@@ -5,10 +5,11 @@ import { simplify, splineResample, resample, segX, cumulative, dist, SAMPLE } fr
 import { SegIndex } from './segindex';
 import { clamp, smooth } from '../util';
 
-export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, rail: 2500, path: 200 };
+export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, rail: 2500, path: 200, cycle: 600 };
+export const HIRE_COST = 15000;
 export const RAISED_MULT = 2.5;
 export const BRIDGE_MULT = 3;
-export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000 };
+export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000, dock: 3000 };
 
 export interface BuildRules {
   zones: Zone[];
@@ -42,9 +43,10 @@ export interface BuildPlan {
   len: number;
 }
 
-const COMPAT: Record<LineKind, LineKind[]> = { road: ['road', 'highway'], highway: ['road', 'highway'], rail: ['rail'], path: ['path'] };
+const COMPAT: Record<LineKind, LineKind[]> = { road: ['road', 'highway'], highway: ['road', 'highway'], rail: ['rail'], path: ['path', 'cycle'], cycle: ['cycle', 'path'] };
 // at-grade crossings that are allowed without a junction (pedestrians cross roads)
-const CROSSABLE = (a: LineKind, b: LineKind) => (a === 'path' && b === 'road') || (a === 'road' && b === 'path');
+const FOOT = (k: LineKind) => k === 'path' || k === 'cycle';
+const CROSSABLE = (a: LineKind, b: LineKind) => (FOOT(a) && b === 'road') || (a === 'road' && FOOT(b));
 
 export function zoneAt(zones: Zone[], x: number, y: number, rule: Zone['rule']) {
   for (const z of zones) if (z.rule === rule && x >= z.x0 && x < z.x1 && y >= z.y0 && y < z.y1) return z;
@@ -238,7 +240,7 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
     if (c.type === 'conflict') {
       bad[c.i] = bad[c.i + 1] = true;
       const other = plan.net.edges.get(c.edge)!.kind;
-      reasons.add(other === 'rail' || kind === 'rail' ? 'Rail can only cross other lines by bridge: raise one of them' : kind === 'path' && other === 'highway' ? 'People cannot cross a highway: build a footbridge' : 'Not enough clearance: raise one line higher');
+      reasons.add(other === 'rail' || kind === 'rail' ? 'Rail can only cross other lines by bridge: raise one of them' : FOOT(kind) && other === 'highway' ? 'People cannot cross a highway: build a footbridge' : 'Not enough clearance: raise one line higher');
     }
   }
   for (let k = 1; k < crossings.length; k++) {
@@ -497,7 +499,7 @@ export function removeStop(plan: Plan, id: number) {
   return STOP_COST[s.kind];
 }
 
-const STOP_EDGE: Partial<Record<StopKind, LineKind>> = { bus: 'road', station: 'rail' };
+const STOP_EDGE: Partial<Record<StopKind, LineKind>> = { bus: 'road', station: 'rail', dock: 'cycle' };
 
 /** Nearest valid anchor for a stop of this kind near (x,y). */
 export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, y: number): { x: number; y: number; h: number; ang: number } | null {
@@ -508,7 +510,7 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
       if (e.kind !== ek) continue;
       for (let i = 0; i < e.pts.length - 1; i++) {
         const a = e.pts[i], b = e.pts[i + 1];
-        if (kind === 'bus' && (a.h > 0.05 || b.h > 0.05)) continue;
+        if ((kind === 'bus' || kind === 'dock') && (a.h > 0.05 || b.h > 0.05)) continue;
         if (kind === 'station' && Math.abs(a.h - b.h) > 0.02) continue;
         const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
         const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / L2, 0, 1);
@@ -543,8 +545,8 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
 
 export function canPlaceStop(world: World, plan: Plan, rules: BuildRules, kind: StopKind, x: number, y: number): { ok: boolean; reason?: string; at?: { x: number; y: number; h: number; ang: number } } {
   const at = stopAnchor(world, plan, kind, x, y);
-  if (!at) return { ok: false, reason: kind === 'bus' ? 'Place bus stops on a ground road' : kind === 'station' ? 'Place stations on a level rail line' : kind === 'pier' ? 'Place piers on the shore' : 'Airports need a clear 3×2 area' };
-  const minGap = kind === 'bus' ? 1.5 : kind === 'station' ? 3 : kind === 'pier' ? 1.5 : 4;
+  if (!at) return { ok: false, reason: kind === 'bus' ? 'Place bus stops on a ground road' : kind === 'dock' ? 'Place bike docks on a ground cycleway' : kind === 'station' ? 'Place stations on a level rail line' : kind === 'pier' ? 'Place piers on the shore' : 'Airports need a clear 3×2 area' };
+  const minGap = kind === 'bus' || kind === 'dock' ? 1.5 : kind === 'station' ? 3 : kind === 'pier' ? 1.5 : 4;
   for (const s of plan.stops.values()) if (Math.hypot(s.x - at.x, s.y - at.y) < minGap) return { ok: false, reason: 'Too close to another stop', at };
   if (zoneAt(rules.zones, at.x, at.y, 'noBuild')) return { ok: false, reason: 'Construction is not allowed here', at };
   if (kind === 'airport') {
@@ -561,7 +563,7 @@ export function placeStop(plan: Plan, kind: StopKind, at: { x: number; y: number
 
 function reattachStops(world: World, plan: Plan) {
   for (const s of [...plan.stops.values()]) {
-    if (s.kind !== 'bus' && s.kind !== 'station') continue;
+    if (s.kind !== 'bus' && s.kind !== 'station' && s.kind !== 'dock') continue;
     const at = stopAnchor(world, plan, s.kind, s.x, s.y);
     if (!at || Math.hypot(at.x - s.x, at.y - s.y) > 0.4) removeStop(plan, s.id);
     else Object.assign(s, at);
@@ -573,6 +575,7 @@ export function planCost(world: World, plan: Plan, vehicleCost: (mode: string) =
   for (const e of plan.net.edges.values()) if (!e.locked) c += edgeCost(world, e);
   for (const s of plan.stops.values()) if (!s.locked) c += STOP_COST[s.kind];
   for (const l of plan.lines.values()) c += l.vehicles * vehicleCost(l.mode);
+  if (plan.hire) c += HIRE_COST;
   return c;
 }
 

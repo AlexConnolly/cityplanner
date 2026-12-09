@@ -409,6 +409,22 @@ export function busStopModel(): VoxelModel {
   return m;
 }
 
+/** A rack of green hire bikes with a pay post at one end. */
+export function dockModel(): VoxelModel {
+  const m = new VoxelModel(14, 5, 8);
+  m.box(0, 0, 0, 14, 5, 1, C.concrete);
+  m.box(0, 1, 1, 2, 4, 7, C.signGreen);
+  m.box(0, 1, 5, 1, 4, 6, C.glassBlue);
+  for (let x = 3; x < 14; x += 2) {
+    m.box(x, 0, 1, x + 1, 1, 2, C.tyre);
+    m.box(x, 3, 1, x + 1, 4, 2, C.tyre);
+    m.box(x, 0, 2, x + 1, 4, 3, C.carGreen);
+    m.box(x, 0, 3, x + 1, 1, 4, C.steel);
+    m.box(x, 3, 3, x + 1, 4, 4, C.carWhite);
+  }
+  return m;
+}
+
 export function stationModel(len: number): VoxelModel {
   const m = new VoxelModel(len, 22, 14);
   m.box(0, 0, 0, len, 22, 2, C.concrete);

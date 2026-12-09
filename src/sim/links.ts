@@ -50,7 +50,7 @@ export interface Link {
   vN: number;
 }
 
-export const SPEED = { road: 3.6, highway: 6.5, rail: 7, path: 0 };
+export const SPEED = { road: 3.6, highway: 6.5, rail: 7, path: 0, cycle: 0 };
 
 export class LinkGraph {
   links: Link[] = [];

@@ -49,6 +49,7 @@ const PIX: Record<string, string[]> = {
   back: ['...#....', '..##....', '.#######', '########', '.#######', '..##....', '...#....'],
   info: ['.####.', '##..##', '######', '##..##', '##..##', '.####.'],
   fire: ['...#....', '..##....', '..###.#.', '.######.', '.###.##.', '###..###', '.##..##.', '..####..'],
+  bike: ['....##..', '.....#..', '.##.###.', '#..##..#', '#..#...#', '.##...##'],
   sun: ['...#....', '.#...#..', '..###...', '#.###.#.', '..###...', '.#...#..', '...#....'],
   cloud: ['........', '..###...', '.#####..', '.######.', '########', '########', '.######.'],
   rain: ['..###...', '.#####..', '########', '.######.', '........', '.#..#..#', '#..#..#.'],
@@ -133,7 +134,7 @@ function lineTileURL(kind: LineKind, raised: boolean, scale: number) {
   return c.toDataURL();
 }
 
-export type ToolIcon = 'road' | 'highway' | 'rail' | 'path' | 'raised' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase' | 'train' | 'intercity' | 'ferry' | 'plane' | 'tree';
+export type ToolIcon = 'road' | 'highway' | 'rail' | 'path' | 'cycle' | 'dock' | 'raised' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase' | 'train' | 'intercity' | 'ferry' | 'plane' | 'tree';
 
 export function toolIcon(t: ToolIcon, scale = 2): string {
   const k = 'tool:' + t + scale;
@@ -142,7 +143,8 @@ export function toolIcon(t: ToolIcon, scale = 2): string {
   let url: string;
   const vs = vehicleSprites();
   switch (t) {
-    case 'road': case 'highway': case 'rail': case 'path': url = lineTileURL(t, false, scale); break;
+    case 'road': case 'highway': case 'rail': case 'path': case 'cycle': url = lineTileURL(t, false, scale); break;
+    case 'dock': url = spriteURL(propSprite('dock', Math.PI / 2), scale); break;
     case 'raised': url = lineTileURL('road', true, scale); break;
     case 'bus': url = spriteURL(vs.bus.dirs[28], scale); break;
     case 'train': url = spriteURL(vs.train.dirs[28], scale); break;

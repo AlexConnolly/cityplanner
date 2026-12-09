@@ -9,10 +9,10 @@ export const enum T {
   Park = 7,
 }
 
-export type LineKind = 'road' | 'highway' | 'rail' | 'path';
+export type LineKind = 'road' | 'highway' | 'rail' | 'path' | 'cycle';
 
 export const RAISED_H = 0.8; // tiles
-export const HW: Record<LineKind, number> = { road: 0.42, highway: 0.58, rail: 0.44, path: 0.16 };
+export const HW: Record<LineKind, number> = { road: 0.42, highway: 0.58, rail: 0.44, path: 0.16, cycle: 0.2 };
 export const BRIDGE_H = 0.25;
 export const RAMP_LEN = 2.5;
 

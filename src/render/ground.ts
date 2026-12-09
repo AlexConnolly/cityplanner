@@ -251,7 +251,7 @@ export interface LineStyleCtx {
 
 /** Shade a world point covered by ground lines. Returns null when no line covers it. */
 export function lineColor(near: Map<LineKind, Near>, x: number, y: number, px: number, py: number, ctx: LineStyleCtx): C3 | null {
-  const road = near.get('road'), hwy = near.get('highway'), rail = near.get('rail'), path = near.get('path');
+  const road = near.get('road'), hwy = near.get('highway'), rail = near.get('rail'), path = near.get('path'), cyc = near.get('cycle');
   const n = hash2(px, py, 31);
   // asphalt first: highways then roads
   let best: { kind: 'road' | 'highway'; nr: Near } | null = null;
@@ -280,6 +280,12 @@ export function lineColor(near: Map<LineKind, Near>, x: number, y: number, px: n
     return ad > 0.405 ? [140, 136, 128] : c;
   }
   if (hwy && Math.abs(hwy.d) < HW.highway) return Math.abs(hwy.d) > 0.55 ? [120, 124, 130] : [176, 176, 180];
+  if (cyc && Math.abs(cyc.d) < HW.cycle) {
+    const ad = Math.abs(cyc.d);
+    if (ad > HW.cycle - 0.035) return [236, 236, 226];
+    if (ad < 0.012 && (cyc.s % 0.5) < 0.25) return [214, 236, 200];
+    return [62 + n * 8, 150 + n * 8, 96 + n * 6];
+  }
   if (path && Math.abs(path.d) < HW.path) {
     const ad = Math.abs(path.d);
     if (ad > 0.13) return [150, 128, 96];

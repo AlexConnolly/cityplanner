@@ -4,7 +4,7 @@
 import sys, json, asyncio
 from playwright.async_api import async_playwright
 
-ORDER = ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport']
+ORDER = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock']
 import os
 DEBUG = os.environ.get("DEBUG") == "1"
 RETRY = os.environ.get("RETRY") == "1"
@@ -65,6 +65,8 @@ async def play(b, lvl):
                     await pg.keyboard.press("Escape"); await pg.wait_for_timeout(60)
             elif "stop" in st:
                 await tool(st["stop"]); await click(*st["at"])
+            elif "incentive" in st:
+                await pg.click("[data-hire]"); await pg.wait_for_timeout(100)
             else:
                 await pg.keyboard.press("l"); await pg.wait_for_timeout(60)
                 for p in st["stops"]: await click(*p)

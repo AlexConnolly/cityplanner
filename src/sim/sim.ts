@@ -36,7 +36,13 @@ export interface SimConfig {
   fans?: number; // people who drive from the homes to the arena
   fanSpread?: number; // minutes over which fans leave home, from 5:00
   showTime?: number;
+  /** Share of people without a car who own a bike. */
+  bikeShare?: number;
+  /** Share of the rest who rent a bike when docks are near; the cheap-hire incentive doubles it. */
+  rentShare?: number;
 }
+
+export const DOCK_BIKES = 10;
 
 export const VEH = {
   car: { vmax: 3.6, len: 0.42, cap: 1 },
@@ -56,7 +62,7 @@ export const ACCESS_R = 1.3;
 export type PState = 'office' | 'walk' | 'wait' | 'ride' | 'drive' | 'parkwait' | 'home' | 'stuck';
 
 type Leg =
-  | { k: 'walk'; to: Pt; key: string; toStop?: number }
+  | { k: 'walk'; to: Pt; key: string; toStop?: number; bike?: boolean; take?: number; drop?: number }
   | { k: 'ride'; line: number; from: number; to: number }
   | { k: 'drive' };
 
@@ -82,8 +88,12 @@ export interface Person {
   waitSince: number;
   veh: Veh | null;
   arrived: number;
-  mode: 'walk' | 'car' | 'transit' | null;
+  mode: 'walk' | 'car' | 'transit' | 'bike' | null;
   color: number;
+  /** Owns a bike, or would rent one from a dock. */
+  bike: boolean;
+  rent: boolean;
+  riding: boolean;
   stopId: number;
   moving: boolean;
   replans: number;
@@ -92,7 +102,7 @@ export interface Person {
   /** Minutes lost per cause key. */
   lost: Map<number, number>;
   /** The trip times this person compared when choosing how to get home. */
-  seen?: { walk?: number; car?: number; transit?: number };
+  seen?: { walk?: number; car?: number; transit?: number; bike?: number };
 }
 
 export interface LostCause {
@@ -102,7 +112,7 @@ export interface LostCause {
   fans: number; // how many of the late were fans
   minutes: number;
   ref?: number;
-  mode?: 'walk' | 'car' | 'transit';
+  mode?: NonNullable<Person['mode']>;
 }
 
 // cause keys: kind * CK + id
@@ -141,7 +151,7 @@ export interface SimStats {
   late: number;
   stuck: number;
   total: number;
-  byMode: { walk: number; car: number; transit: number };
+  byMode: { walk: number; car: number; transit: number; bike: number };
   co2: number;
   avgTrip: number;
 }
@@ -150,6 +160,9 @@ export class Sim {
   t = 0; // minutes after 17:00
   people: Person[] = [];
   walk: WalkGrid;
+  /** The walk grid as a rider sees it; only when the plan has a cycleway. */
+  ride: WalkGrid | null = null;
+  dockBikes = new Map<number, number>();
   roads: LinkGraph;
   rails: LinkGraph;
   cars: Veh[] = [];
@@ -176,6 +189,8 @@ export class Sim {
     this.rnd = rng(cfg.seed);
     this.setWeather(cfg.forecast ? weatherAt(cfg.forecast, 0) : cfg.weather);
     this.walk = new WalkGrid(world, plan);
+    if ([...plan.net.edges.values()].some((e) => e.kind === 'cycle')) this.ride = new WalkGrid(world, plan, true);
+    for (const s of plan.stops.values()) if (s.kind === 'dock') this.dockBikes.set(s.id, DOCK_BIKES);
     this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
     this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
     for (const b of world.buildings) {
@@ -197,7 +212,11 @@ export class Sim {
   }
 
   private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number, fan: boolean): Person {
+    const u1 = ((id * 2654435761) >>> 0) / 4294967296, u2 = ((id * 40503 + 977) * 2246822519 >>> 0) / 4294967296;
+    // drivers only leave the car where they get to choose
+    const free = !drives || !!this.cfg.carChoice, bike = free && u1 < (this.cfg.bikeShare ?? 0);
     return {
+      bike, rent: free && !bike && u2 < (this.cfg.rentShare ?? 0) * (this.plan.hire ? 2 : 1), riding: false,
       id, office, home, drives, depart, fan, due: fan ? this.cfg.showTime ?? SHOW_TIME : DEADLINE, state: 'office', legs: [], leg: 0,
       x: office.door.x, y: office.door.y, h: 0, path: null, pi: 0, cross: [], crossing: null, crossWait: 0,
       waitSince: 0, veh: null, arrived: -1, mode: null, color: fan ? FAN_COLOR : Math.floor(this.rnd() * 8), stopId: -1, moving: false, replans: 0, lost: new Map(),
@@ -265,7 +284,42 @@ export class Sim {
     const tr = this.transitPlan(p, from, isOffice);
     if (seen && tr) seen.transit = tr.t;
     if (tr && (!best || tr.t < best.cost)) best = { legs: tr.legs, mode: 'transit', cost: tr.t };
+    const bk = this.bikePlan(p, from, isOffice);
+    if (seen && bk) seen.bike = bk.t;
+    if (bk && (!best || bk.t < best.cost)) best = { legs: bk.legs, mode: 'bike', cost: bk.t };
     return best;
+  }
+
+  /** Nobody sets out on a bike in rain or snow. Owners ride from where they are; renters walk to a dock with bikes, ride to the dock nearest home and walk the rest. */
+  private bikePlan(p: Person, from: Pt, isOffice: boolean): { legs: Leg[]; t: number } | null {
+    if (!this.ride || (!p.bike && !p.rent) || this.weather === 'rain' || this.weather === 'snow' || !isOffice) return null;
+    const homeKey = 'b' + p.home.id;
+    if (p.bike) {
+      const t = this.ride.timeFrom(this.ride.field(homeKey, p.home.door), from) + 0.5;
+      return isFinite(t) ? { legs: [{ k: 'walk', to: p.home.door, key: homeKey, bike: true }], t } : null;
+    }
+    // a dock counts as near within 15 minutes on foot
+    let a: Stop | null = null, ta = 15, b: Stop | null = null, tb = 15, near: Stop | null = null, tn = 15;
+    for (const s of this.plan.stops.values()) {
+      if (s.kind !== 'dock') continue;
+      const f = this.walk.field('s' + s.id, s);
+      const wa = this.walk.timeFrom(f, from), wb = this.walk.timeFrom(f, p.home.door);
+      if (wa < tn) { tn = wa; near = s; }
+      if (wa < ta && (this.dockBikes.get(s.id) ?? 0) > 0) { ta = wa; a = s; }
+      if (wb < tb) { tb = wb; b = s; }
+    }
+    if (near && !a) this.heat.dockTake(near.id, false, this.t);
+    if (!a || !b || a === b) return null;
+    const r = this.ride.timeFrom(this.ride.field('s' + b.id, b), a);
+    if (!isFinite(r)) return null;
+    return {
+      legs: [
+        { k: 'walk', to: { x: a.x, y: a.y }, key: 's' + a.id },
+        { k: 'walk', to: { x: b.x, y: b.y }, key: 's' + b.id, bike: true, take: a.id, drop: b.id },
+        { k: 'walk', to: p.home.door, key: homeKey },
+      ],
+      t: ta + r + tb + 1,
+    };
   }
 
   private transitPlan(p: Person, from: Pt, isOffice: boolean) {
@@ -440,6 +494,11 @@ export class Sim {
     if (!tp) { p.state = 'stuck'; return; }
     p.legs = tp.legs;
     p.mode = tp.mode;
+    // a hired bike is held for them from the moment they choose it
+    for (const l of tp.legs) if (l.k === 'walk' && l.take !== undefined) {
+      this.dockBikes.set(l.take, this.dockBikes.get(l.take)! - 1);
+      this.heat.dockTake(l.take, true, this.t);
+    }
     p.leg = 0;
     this.startLeg(p);
   }
@@ -448,8 +507,10 @@ export class Sim {
     const leg = p.legs[p.leg];
     if (!leg) { this.arrive(p); return; }
     if (leg.k === 'walk') {
-      const f = this.walk.field(leg.key, leg.to);
-      const path = this.walk.path(f, { x: p.x, y: p.y }, leg.to);
+      const g = leg.bike && this.ride ? this.ride : this.walk;
+      p.riding = !!leg.bike;
+      const f = g.field(leg.key, leg.to);
+      const path = g.path(f, { x: p.x, y: p.y }, leg.to);
       if (!path) { p.state = 'stuck'; return; }
       p.path = path;
       p.pi = 0;
@@ -509,7 +570,7 @@ export class Sim {
 
   private stepWalk(p: Person) {
     const path = p.path!;
-    let budget = DT * WALK_SPEED * this.walkF * this.walk.speedAt(p);
+    let budget = DT * WALK_SPEED * this.walkF * (p.riding ? this.ride! : this.walk).speedAt(p);
     // road crossings: wait for a gap, then block the road while crossing
     if (!p.crossing && p.cross.length) {
       const c = p.cross[0];
@@ -545,6 +606,9 @@ export class Sim {
     p.h = this.walk.heightAt(p);
     if (p.pi >= path.length - 1) {
       if (p.crossing) { this.addBlocker(p.crossing.e.id, p.crossing.s, -1); p.crossing = null; }
+      const drop = (p.legs[p.leg] as { drop?: number }).drop;
+      if (drop !== undefined) this.dockBikes.set(drop, (this.dockBikes.get(drop) ?? 0) + 1);
+      p.riding = false;
       p.leg++;
       this.startLeg(p);
     }
@@ -860,7 +924,7 @@ export class Sim {
   /** Why people were late: each cause that cost late people real time, the one that made most of them late first. */
   lostReport(): LostCause[] {
     const keys = new Map<number, { min: number; n: number; late: number; fans: number }>();
-    const noway: Person[] = [], long = new Map<'walk' | 'car' | 'transit', Person[]>();
+    const noway: Person[] = [], long = new Map<NonNullable<Person['mode']>, Person[]>();
     for (const p of this.people) {
       if (p.state === 'home' && p.arrived <= p.due) continue;
       if (p.state === 'stuck') { noway.push(p); continue; }
@@ -1059,7 +1123,7 @@ export class Sim {
   // ---------------------------------------------------------------- results
 
   stats(): SimStats {
-    let home = 0, late = 0, stuck = 0, walk = 0, car = 0, transit = 0, trip = 0;
+    let home = 0, late = 0, stuck = 0, walk = 0, car = 0, transit = 0, bike = 0, trip = 0;
     for (const p of this.people) {
       if (p.state === 'home') {
         home++;
@@ -1070,8 +1134,9 @@ export class Sim {
       if (p.mode === 'walk') walk++;
       else if (p.mode === 'car') car++;
       else if (p.mode === 'transit') transit++;
+      else if (p.mode === 'bike') bike++;
     }
-    return { home, late, stuck, total: this.people.length, byMode: { walk, car, transit }, co2: this.co2, avgTrip: home ? trip / home : 0 };
+    return { home, late, stuck, total: this.people.length, byMode: { walk, car, transit, bike }, co2: this.co2, avgTrip: home ? trip / home : 0 };
   }
 
   onTime() {

@@ -9,8 +9,8 @@ import { heatFacts, HeatLayer, Fact } from '../game/analysis';
 import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL } from '../game/game';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
-import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName, weatherAt, Weather, Forecast } from '../sim/sim';
-import { STOP_COST, BASE_COST } from '../sim/build';
+import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName, weatherAt, Weather, Forecast, DOCK_BIKES } from '../sim/sim';
+import { STOP_COST, BASE_COST, HIRE_COST } from '../sim/build';
 import { thumbnail } from './thumb';
 import { nightness } from '../render/renderer';
 
@@ -24,6 +24,8 @@ const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; des
   highway: { name: 'Highway', icon: 'highway', key: '', desc: 'Fast, two lanes each way. People cannot cross it.' },
   rail: { name: 'Rail', icon: 'rail', key: '', desc: 'Double track for trains. Must cross roads by bridge.' },
   path: { name: 'Path', icon: 'path', key: '', desc: 'Footpath. People walk faster on it. Cheap and green.' },
+  cycle: { name: 'Cycleway', icon: 'cycle', key: '', desc: 'Bike lane. Riders go 3× walking pace, but not in rain. People can walk on it too.' },
+  dock: { name: 'Bike dock', icon: 'dock', key: '', desc: 'Place on a ground cycleway. Holds 10 hire bikes. People ride from a dock near work to one near home.' },
   bus: { name: 'Bus stop', icon: 'bus', key: '', desc: 'Place on a ground road. Connect stops with the Lines tool.' },
   station: { name: 'Station', icon: 'station', key: '', desc: 'Place on a straight, level rail line.' },
   pier: { name: 'Pier', icon: 'pier', key: '', desc: 'Place on the shore. Ferries sail between piers.' },
@@ -31,7 +33,7 @@ const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; des
   line: { name: 'Lines', icon: 'line', key: 'L', desc: 'Click stops in order to make a line.<br>A bus, train, boat or plane then runs between them.<br>Add more vehicles in the Lines panel.' },
   erase: { name: 'Erase', icon: 'erase', key: 'X', desc: 'Drag to remove. Right-drag erases with any tool.' },
 };
-const TOOL_ORDER: ToolId[] = ['road', 'highway', 'rail', 'path', 'bus', 'station', 'pier', 'airport', 'line', 'erase'];
+const TOOL_ORDER: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'line', 'erase'];
 
 export class App {
   canvas: HTMLCanvasElement;
@@ -350,7 +352,7 @@ export class App {
           <div class="extra"></div></div>
         <button class="btn icon-btn" data-a="menu" title="Menu (Esc)">${pixImg('gear', '#24324a', 4)}</button>
       </div>
-      <div id="side"><div class="panel lines hidden"></div><div class="panel undo"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', '#24324a', 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', '#24324a', 3)}</button><button data-a="clear" title="Clear design (undo brings it back)">${pixImg('bin', '#24324a', 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', '#24324a', 3)}</button></div></div>
+      <div id="side">${def.incentives ? '<div class="panel incent"></div>' : ''}<div class="panel lines hidden"></div><div class="panel undo"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', '#24324a', 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', '#24324a', 3)}</button><button data-a="clear" title="Clear design (undo brings it back)">${pixImg('bin', '#24324a', 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', '#24324a', 3)}</button></div></div>
       <div id="toolbar"></div>
       <div id="go"></div>
       ${save.settings.showFps ? '<div id="fps" style="position:fixed;left:8px;top:110px;color:#fff;font-weight:800;text-shadow:0 1px 2px #000"></div>' : ''}`;
@@ -398,6 +400,7 @@ export class App {
     this.renderToolbar();
     this.renderGo();
     this.renderLines();
+    this.renderIncentives();
     if (g.phase === 'build') {
       save.designs[def.id] = g.plan.toJSON() as any;
       persist();
@@ -459,6 +462,14 @@ export class App {
       go.querySelector('[data-a=heat]')?.addEventListener('click', () => { sfx('toggle'); g.heatLive = !g.heatLive; this.renderGo(); });
     } else go.innerHTML = '';
     this.fitBar();
+  }
+
+  private renderIncentives() {
+    const g = this.game!, el = this.ui.querySelector('.incent') as HTMLElement | null;
+    if (!el) return;
+    const on = g.plan.hire, edit = g.phase === 'build';
+    el.innerHTML = `<h4>City incentives</h4><div class="line-row ${on ? 'on' : ''}"><div class="sw" style="background:#26a37a">${pixImg('bike', '#ffffff', 2)}</div><div class="nm">Cheap bike hire<div class="wait">Twice as many people hire a bike from a dock. One-off ${fmtMoney(HIRE_COST)}.</div></div>${edit ? `<div class="veh"><button class="${on ? 'del' : 'add'}" data-hire>${on ? 'Cancel' : 'Fund it'}</button></div>` : on ? '<div class="veh">Funded</div>' : ''}</div>`;
+    el.querySelector('[data-hire]')?.addEventListener('click', () => g.setHire(!on));
   }
 
   private renderLines() {
@@ -535,9 +546,12 @@ export class App {
     const split = g.commuteSplit();
     if (split.drive) rules.push(`<li>${ic('car', '#d36d1c')} <span><b>${split.drive} drive.</b> ${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road on any side.' : ''}</span></li>`);
     if (split.walk) rules.push(`<li>${ic('person', '#1f7a5c')} <span><b>${split.walk} walk or ride.</b> On foot, or by bus, train or boat when it is quicker.</span></li>`);
+    if (def.bikeShare) rules.push(`<li>${ic('bike', '#26a37a')} <span><b>${Math.round(def.bikeShare * 100)}% own a bike.</b> They ride when a cycleway makes it quicker, but never set out in rain or snow.</span></li>`);
+    if (def.tools.includes('dock')) rules.push(`<li>${ic('bike', '#26a37a')} <span><b>Bike docks:</b> ${Math.round((def.rentShare ?? 0.4) * 100)}% of the rest hire a bike when a dock near work has one left. Each dock starts with ${DOCK_BIKES}.</span></li>`);
+    if (def.incentives) rules.push(`<li>${ic('coin', '#26a37a')} <span><b>City incentive allowed:</b> cheap bike hire, ${fmtMoney(HIRE_COST)} from the budget. Twice as many people hire a bike.</span></li>`);
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
-    if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit, trains and boats do not.</li>`);
+    if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit; trains, boats and bikes do not.</li>`);
     if (def.forecast) rules.push(`<li class="forecast"><div class="fc-strip">${[0, 15, 30, 45, 60, 90].map((m) => `<div>${wxIcon(weatherAt(def.forecast!, m), 3)}<span>${fmtTime(m)}</span></div>`).join('')}</div><span>${def.forecast.slice(1).map(([at, w]) => `<b>${WX_NAME[w]} from ${fmtTime(at)} PM.</b> ${WX_EFFECT[w]}`).join(' ')}</span></li>`);
     else if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
     for (const z of def.zones ?? []) {
@@ -645,7 +659,7 @@ export class App {
           ${r.fans.total ? '' : `<div class="stat"><div class="v">${Math.round(r.avgTrip)} min</div><div class="l">Avg trip</div></div>`}
         </div>
         <div style="display:flex;gap:14px;justify-content:center;align-items:center;margin-top:10px;font-weight:800;font-size:13px;color:var(--ink-soft)">
-          <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span>${r.success ? `<button class="btn small heat-btn" data-a="heat">${pixImg('fire', '#24324a', 2)} Heatmap</button>` : ''}</div>
+          <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span>${r.byMode.bike ? `<span>${pixImg('bike', '#5b6b84', 2)} cycled ${r.byMode.bike}</span>` : ''}${r.success ? `<button class="btn small heat-btn" data-a="heat">${pixImg('fire', '#24324a', 2)} Heatmap</button>` : ''}</div>
         <div class="goals">${goals.map((x) => `<div class="goal ${x.ok ? 'ok' : 'no'}">${pixImg(x.ok ? 'check' : 'cross', x.ok ? '#1b7f5e' : '#5b6b84', 3)} ${x.t}</div>`).join('')}</div>
         ${!r.success && r.failReasons.length > 1 ? `<p style="font-size:14px">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
         ${!r.success ? (r.causes.length ? whatWentWrong(r, g) : factLine(g.sim ? heatFacts(g.sim, 'traffic')[0] : undefined)) : ''}
@@ -680,7 +694,7 @@ export class App {
     const title: Record<HeatLayer, string> = { traffic: 'Where people lost time', choices: 'How people chose to travel', carbon: 'Where the CO₂ came from' };
     const legend: Record<HeatLayer, string> = {
       traffic: `Free ${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')} Stuck`,
-      choices: `<i style="background:#f08a3c"></i> cars <i style="background:#4f8ff0"></i> riders <i style="background:#34c778"></i> walkers`,
+      choices: `<i style="background:#f08a3c"></i> cars <i style="background:#4f8ff0"></i> lines <i style="background:#34c778"></i> on foot or bike`,
       carbon: `<i style="background:#967 ;background:rgba(150,110,200,.8)"></i> bigger cloud, more CO₂`,
     };
     const facts = g.facts;
@@ -795,8 +809,8 @@ function causeText(c: LostCause, g: Game): [string, string] {
     }
     case 'exit': return ['Cars stuck in the office car park', `${late}. They waited about ${m} to join the busy road outside.`];
     case 'noway': return ['No way home', `${c.late} ${c.late === 1 ? 'person' : 'people'} could not get home at all.`];
-    default: return [c.mode === 'car' ? 'The drive was too long' : c.mode === 'transit' ? 'The trip was too long' : 'Too far to walk',
-      `${late}. ${c.mode === 'car' ? 'They drove' : c.mode === 'transit' ? 'They took a line' : 'They walked'} the whole way and nothing held them up.`];
+    default: return [c.mode === 'car' ? 'The drive was too long' : c.mode === 'transit' ? 'The trip was too long' : c.mode === 'bike' ? 'The bike ride was too long' : 'Too far to walk',
+      `${late}. ${c.mode === 'car' ? 'They drove' : c.mode === 'transit' ? 'They took a line' : c.mode === 'bike' ? 'They cycled' : 'They walked'} the whole way and nothing held them up.`];
   }
 }
 

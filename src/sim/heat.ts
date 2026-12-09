@@ -28,6 +28,7 @@ export class HeatLog {
   stops = new Map<number, StopHeat>();
   walk = new Map<number, number>(); // walk grid cell (y * 4096 + x) -> walker samples
   hops = new Map<string, number>(); // `${line}:${hop}` -> riders carried
+  docks = new Map<number, { rides: number; missed: number; emptyAt: number }>();
 
   edge(e: NetEdge): EdgeHeat {
     let h = this.edges.get(e.id);
@@ -102,6 +103,13 @@ export class HeatLog {
     let h = this.stops.get(id);
     if (!h) this.stops.set(id, (h = { riders: 0, wait: 0, queue: 0, peak: 0, peakT: 0, full: 0 }));
     return h;
+  }
+
+  dockTake(id: number, ok: boolean, t: number) {
+    let h = this.docks.get(id);
+    if (!h) this.docks.set(id, (h = { rides: 0, missed: 0, emptyAt: -1 }));
+    if (ok) h.rides++;
+    else { h.missed++; if (h.emptyAt < 0) h.emptyAt = t; }
   }
 
   stopQueue(id: number, len: number, t: number) {

@@ -285,3 +285,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .forecast { flex-direction: column; align-items: stretch !important; gap: 6px; }
 .fc-strip { display: flex; justify-content: space-between; }
 .fc-strip > div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 800; color: var(--ink-soft); }
+.incent { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.incent h4 { margin: 0; font-family: 'Pix'; font-size: 20px; font-weight: 400; }
+.incent .wait { white-space: normal; }
+.incent .line-row.on { outline: 3px solid #26a37a; }
+.incent .veh button.del { width: auto; padding: 0 8px; font-family: 'Nunito'; font-weight: 900; font-size: 13px; color: var(--ink); }

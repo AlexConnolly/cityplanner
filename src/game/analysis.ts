@@ -58,7 +58,7 @@ function choices(sim: Sim): Fact[] {
   const done = sim.people.filter((p) => p.mode);
   const split = (ps: Person[]) => {
     const n = (m: Person['mode']) => ps.filter((p) => p.mode === m).length;
-    return [[n('car'), 'drove'], [n('transit'), 'rode'], [n('walk'), 'walked']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ');
+    return [[n('car'), 'drove'], [n('transit'), 'rode'], [n('bike'), 'cycled'], [n('walk'), 'walked']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`).join(' · ');
   };
   // where people set out from, and how they went
   const groups = new Map<string, { at: Pt; ps: Person[]; name: string }>();
@@ -84,6 +84,11 @@ function choices(sim: Sim): Fact[] {
   const fixed = done.filter((p) => p.mode === 'car' && !sim.cfg.carChoice).length;
   if (fixed) out.push({ at: centre(done.filter((p) => p.mode === 'car')), title: `${plural(fixed, 'driver')}`, line: 'Always drive: they did not compare other ways.', tone: 'ink', score: fixed * 0.1 });
   const noLine = done.filter((p) => !p.drives && p.seen && p.seen.transit === undefined && sim.runs.length);
+  for (const [id, d] of sim.heat.docks) {
+    const s = sim.plan.stops.get(id);
+    if (!s || !d.missed) continue;
+    out.push({ at: s, title: `Bike dock · ${plural(d.rides, 'hire')}`, line: `Ran out at ${fmtTime(d.emptyAt)}. ${plural(d.missed, 'person', 'people')} found no bike and went another way.`, tone: 'amber', score: d.missed * 2 });
+  }
   if (noLine.length >= 3) out.push({ at: centre(noLine), title: `${plural(noLine.length, 'person', 'people')} had no line`, line: `No stop within reach. They walked ${min1(avg(noLine.map((p) => p.seen!.walk ?? 0)))} on average.`, tone: 'ink', score: noLine.length * 1.5 });
   return out;
 }

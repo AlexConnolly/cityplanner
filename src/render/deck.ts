@@ -15,7 +15,7 @@ const THICK = 3; // px of girder below the deck surface
 
 /** Bake elevated samples [i0, i1] of an edge into a sprite, in ground-cache pixel space. */
 export function bakeDeck(e: NetEdge, i0: number, i1: number, P: Proj): DeckChunk | null {
-  const hw = HW[e.kind] + (e.kind === 'path' ? 0.03 : 0.0);
+  const hw = HW[e.kind] + (e.kind === 'path' || e.kind === 'cycle' ? 0.03 : 0.0);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, key = -Infinity;
   const lo = Math.max(0, i0 - 1), hi = Math.min(e.pts.length - 1, i1 + 1);
   for (let i = i0; i <= i1; i++) {
@@ -98,6 +98,9 @@ function deckSurface(e: NetEdge, d: number, s: number, hw: number, px: number, p
       const tile = (Math.floor(s * 6) + (d > 0 ? 1 : 0)) & 1;
       return tile ? [214, 196, 156] : [204, 184, 144];
     }
+    case 'cycle':
+      if (ad > hw - 0.1) return [236, 236, 226];
+      return [62 + n * 8, 150 + n * 8, 96 + n * 6];
     case 'rail':
       for (const tc of [-0.18, 0.18]) {
         const dt = d - tc;

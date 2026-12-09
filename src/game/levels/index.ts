@@ -4,6 +4,7 @@ import { CH2 } from './ch2';
 import { CH3 } from './ch3';
 import { CH4 } from './ch4';
 import { CH5 } from './ch5';
+import { CH6 } from './ch6';
 
 export interface Chapter { id: number; name: string; desc: string; }
 export const CHAPTERS: Chapter[] = [
@@ -12,7 +13,8 @@ export const CHAPTERS: Chapter[] = [
   { id: 3, name: 'On the Rails', desc: 'Trains, stations, and mountain gaps.' },
   { id: 4, name: 'Coast & Islands', desc: 'Ferries, bridges and protected nature.' },
   { id: 5, name: 'Metropolis', desc: 'Planes, intercity trains and everything at once.' },
+  { id: 6, name: 'Green Streets', desc: 'Bonus: cycleways, bike docks and cleaner air.' },
 ];
 
-export const LEVELS: LevelDef[] = [...CH1, ...CH2, ...CH3, ...CH4, ...CH5];
+export const LEVELS: LevelDef[] = [...CH1, ...CH2, ...CH3, ...CH4, ...CH5, ...CH6];
 export const levelById = (id: number) => LEVELS.find((l) => l.id === id);

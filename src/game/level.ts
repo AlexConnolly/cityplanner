@@ -8,7 +8,7 @@ import { SHOW_TIME } from '../sim/sim';
 import type { Sim, LostCause, Person } from '../sim/sim';
 import { fmtCo2, fmtTime } from '../util';
 
-export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
+export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'cycle' | 'dock' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
 export type Feature = 'raised' | 'intercity';
 
 export type BSpec =
@@ -19,13 +19,15 @@ export interface PlanJSON {
   edges: { kind: LineKind; pts: number[][]; locked?: boolean }[];
   stops: { id: number; kind: StopKind; x: number; y: number; h: number; ang: number; locked?: boolean }[];
   lines: { mode: LineMode; stops: number[]; vehicles: number; color: number; locked?: boolean }[];
+  hire?: boolean;
 }
 
 /** A reference solution expressed as build actions, replayed through the real builder. */
 export type SolStep =
   | { draw: LineKind; pts: [number, number][]; raised?: boolean }
   | { stop: StopKind; at: [number, number] }
-  | { line: LineMode; stops: [number, number][]; vehicles: number };
+  | { line: LineMode; stops: [number, number][]; vehicles: number }
+  | { incentive: 'hire' };
 
 export interface LevelDef {
   id: number;
@@ -46,6 +48,12 @@ export interface LevelDef {
   weather?: Weather;
   /** Weather that changes during the run; overrides `weather`. Clear and rain only: snow changes the ground art. */
   forecast?: Forecast;
+  /** Share of people without a car who own a bike, shown in the briefing. */
+  bikeShare?: number;
+  /** City incentives the player may buy before Start. */
+  incentives?: 'hire'[];
+  /** Share of the rest who rent from a dock (default 0.4). The cheap-hire incentive doubles it. */
+  rentShare?: number;
   departSpread?: number;
   zones?: Zone[];
   maxTrees?: number;
@@ -89,7 +97,7 @@ export function joinShare(def: LevelDef) {
 }
 
 export function simConfig(def: LevelDef, seed = 1): SimConfig {
-  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', forecast: def.forecast, seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread, showTime: def.showTime };
+  return { carShare: def.carShare, carChoice: def.carChoice, weather: def.weather ?? 'clear', forecast: def.forecast, seed: seed + def.id * 977, departSpread: def.departSpread ?? 12, events: def.events, fans: def.fans, fanSpread: def.fanSpread, showTime: def.showTime, bikeShare: def.bikeShare, rentShare: !def.tools.includes('dock') ? 0 : def.rentShare ?? 0.4 };
 }
 
 export const VEHICLE_COST: Record<LineMode, number> = { bus: 4000, train: 15000, intercity: 30000, ferry: 8000, air: 35000 };
@@ -107,6 +115,8 @@ export function applySteps(world: World, plan: Plan, def: LevelDef, steps: SolSt
       const s = placeStopAt(world, plan, def, st.stop, st.at[0], st.at[1]);
       if (s && locked) s.locked = true;
       if (!s) throw new Error(`Level ${def.id}: cannot place ${st.stop} at ${st.at}`);
+    } else if ('incentive' in st) {
+      plan.hire = true;
     } else {
       const ids = st.stops.map(([x, y]) => {
         let best = -1, bd = 1.2;
@@ -139,6 +149,7 @@ export function planFromJSON(j: PlanJSON): Plan {
   }
   for (const s of j.stops) { p.stops.set(s.id, { ...s }); p.nextId = Math.max(p.nextId, s.id + 1); }
   for (const l of j.lines) { const id = p.nextId++; p.lines.set(id, { id, ...l, stops: l.stops.slice() }); }
+  p.hire = !!j.hire;
   return p;
 }
 
@@ -154,7 +165,7 @@ export interface RunResult {
   trees: number;
   co2: number;
   avgTrip: number;
-  byMode: { walk: number; car: number; transit: number };
+  byMode: { walk: number; car: number; transit: number; bike: number };
   failReasons: string[];
   causes: LostCause[];
 }

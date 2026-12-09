@@ -1,6 +1,6 @@
 import { Network } from './network';
 
-export type StopKind = 'bus' | 'station' | 'pier' | 'airport';
+export type StopKind = 'bus' | 'station' | 'pier' | 'airport' | 'dock';
 export type LineMode = 'bus' | 'train' | 'intercity' | 'ferry' | 'air';
 
 export interface Stop {
@@ -34,6 +34,8 @@ export class Plan {
   stops = new Map<number, Stop>();
   lines = new Map<number, TLine>();
   nextId = 1;
+  /** City incentive: cheap bike hire. */
+  hire = false;
 
   clone(): Plan {
     const p = new Plan();
@@ -41,6 +43,7 @@ export class Plan {
     for (const [k, v] of this.stops) p.stops.set(k, { ...v });
     for (const [k, v] of this.lines) p.lines.set(k, { ...v, stops: v.stops.slice() });
     p.nextId = this.nextId;
+    p.hire = this.hire;
     return p;
   }
 
@@ -49,6 +52,7 @@ export class Plan {
       edges: [...this.net.edges.values()].map((e) => ({ kind: e.kind, pts: e.pts.map((p) => [round(p.x), round(p.y), round(p.h)]), locked: e.locked || undefined })),
       stops: [...this.stops.values()].map((s) => ({ id: s.id, kind: s.kind, x: round(s.x), y: round(s.y), h: round(s.h), ang: round(s.ang), locked: s.locked || undefined })),
       lines: [...this.lines.values()].map((l) => ({ mode: l.mode, stops: l.stops, vehicles: l.vehicles, color: l.color, locked: l.locked || undefined })),
+      hire: this.hire || undefined,
     };
   }
 }

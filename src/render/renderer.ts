@@ -422,6 +422,7 @@ export class Renderer {
   private drawPerson(g: CanvasRenderingContext2D, p: Float32Array, i: number, ix: number, iy: number, time: number) {
     const x = Math.round(p[i * 6]) - ix, y = Math.round(p[i * 6 + 1]) - iy;
     const c = PERSON_COLORS[p[i * 6 + 3] | 0];
+    if (p[i * 6 + 5] === 2) { this.drawRider(g, x, y, c, p[i * 6 + 4], time); return; }
     const bob = (Math.floor(time * 8 + p[i * 6 + 4]) & 1) && p[i * 6 + 5] === 1 ? 1 : 0;
     g.fillStyle = 'rgba(0,0,0,0.25)';
     g.fillRect(x - 1, y, 3, 1);
@@ -438,6 +439,22 @@ export class Renderer {
       g.fillStyle = '#2a2a32';
       g.fillRect(x + 1, y - 5 - bob, 1, 1);
     }
+  }
+
+  /** A rider on a bike: two dark wheels, a frame and the rider sitting up, legs pedalling. */
+  private drawRider(g: CanvasRenderingContext2D, x: number, y: number, c: string, phase: number, time: number) {
+    const k = Math.floor(time * 10 + phase) & 1;
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.fillRect(x - 2, y, 5, 1);
+    g.fillStyle = '#26262c';
+    g.fillRect(x - 2, y - 1, 1, 1); g.fillRect(x + 2, y - 1, 1, 1);
+    g.fillStyle = '#4a9a64';
+    g.fillRect(x - 1, y - 2, 3, 1);
+    g.fillStyle = c;
+    g.fillRect(x, y - 4, 1, 2);
+    g.fillRect(x - 1 + k * 2, y - 1, 1, 1);
+    g.fillStyle = '#f0c8a0';
+    g.fillRect(x, y - 5, 1, 1);
   }
 
   private drawSparkles(g: CanvasRenderingContext2D, ix: number, iy: number, bw: number, bh: number, time: number) {

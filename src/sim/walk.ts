@@ -20,7 +20,8 @@ export class WalkGrid {
   /** 2 = deck over water, 1 = deck on land; walkers step onto water decks only from another deck cell. */
   private onDeck: Uint8Array;
 
-  constructor(public world: World, plan: Plan) {
+  /** bike: cycleways are 3× faster than a footpath, for people riding. */
+  constructor(public world: World, plan: Plan, bike = false) {
     const gw = (this.gw = Math.ceil(world.W / CELL));
     const gh = (this.gh = Math.ceil(world.H / CELL));
     this.speed = new Float32Array(gw * gh);
@@ -56,6 +57,7 @@ export class WalkGrid {
     }
     for (const e of edges) {
       if (e.kind === 'path') this.stamp(e, () => true, Math.max(HW.path, 0.3), () => 1.6, true);
+      if (e.kind === 'cycle') this.stamp(e, () => true, 0.3, () => (bike ? 4.8 : 1.6), true);
     }
     for (const k of this.deck.keys()) this.onDeck[k] = this.world.tile(((k % gw) + 0.5) * CELL, (((k / gw) | 0) + 0.5) * CELL) === T.Water ? 2 : 1;
     // stations have platforms on both sides and a footbridge, so people can reach them from either side of the track
@@ -236,7 +238,7 @@ export class WalkGrid {
 
   speedAt(p: Pt) {
     const c = this.cellOf(p);
-    return c < 0 ? 1 : clamp(this.speed[c], 0.5, 2);
+    return c < 0 ? 1 : clamp(this.speed[c], 0.5, 5);
   }
   heightAt(p: Pt) {
     const c = this.cellOf(p);
