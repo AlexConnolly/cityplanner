@@ -43,6 +43,7 @@ export interface SimConfig {
 }
 
 export const DOCK_BIKES = 10;
+export const HIRE_FEEL = 0.7;
 
 export const VEH = {
   car: { vmax: 3.6, len: 0.42, cap: 1 },
@@ -318,7 +319,8 @@ export class Sim {
         { k: 'walk', to: { x: b.x, y: b.y }, key: 's' + b.id, bike: true, take: a.id, drop: b.id },
         { k: 'walk', to: p.home.door, key: homeKey },
       ],
-      t: ta + r + tb + 1,
+      // a cheap ride feels shorter than it is
+      t: (ta + r + tb + 1) * (this.plan.hire ? HIRE_FEEL : 1),
     };
   }
 

@@ -52,7 +52,7 @@ export interface LevelDef {
   bikeShare?: number;
   /** City incentives the player may buy before Start. */
   incentives?: 'hire'[];
-  /** Share of the rest who rent from a dock (default 0.4). The cheap-hire incentive doubles it. */
+  /** Share of the rest who rent from a dock (default 0.4). The cheap-hire incentive doubles it and weights hired rides by HIRE_FEEL. */
   rentShare?: number;
   departSpread?: number;
   zones?: Zone[];

@@ -2,6 +2,7 @@ import { LevelDef } from '../level';
 import { MapB, street } from './mapgen';
 
 const L52 = new MapB(42, 20, 52).blob(20, 10, 5, 4.5, '~').blob(10, 17, 3, 1.3, 'f').blob(32, 2.5, 3, 1.2, ',').rows();
+const L53 = new MapB(42, 20, 53).blob(20, 15.5, 6, 2.5, 'f').blob(20, 5, 5, 2, ',').blob(33, 17.5, 3, 1.2, 'f').rows();
 const L51 = new MapB(40, 18, 51).blob(14, 3, 4, 1.4, 'f').blob(14, 15, 4, 1.4, ',').blob(30, 9, 2.5, 1, ',').rows();
 
 export const CH6: LevelDef[] = [
@@ -58,6 +59,52 @@ export const CH6: LevelDef[] = [
     traps: [[], [
       { draw: 'cycle', pts: [[5.5, 10.5], [28, 10.5], [38, 10.5]] },
       { stop: 'dock', at: [6.5, 10.5] },
+      { stop: 'dock', at: [31, 10.5] },
+      { stop: 'dock', at: [35, 10.5] },
+    ]],
+  },
+  {
+    id: 53, chapter: 6, name: 'Cheap Rides',
+    blurb: 'Same long way round by road, and a tighter cap. Docks alone will not do it this time: only a few people here would think of hiring a bike. The city can change their minds, for a price.',
+    map: L53,
+    buildings: [['office', 3, 8.6, 2, 2, 200], ...street('house', 30, 7, 3, 2.8, 17), ...street('house', 30, 14, 3, 2.8, 16)],
+    prebuilt: [
+      { draw: 'road', pts: [[4, 8.2], [4, 2.5], [39, 2.5], [39, 7]] },
+      { draw: 'road', pts: [[39, 7], [39, 14]] },
+      { draw: 'road', pts: [[29, 7], [39, 7]] },
+      { draw: 'road', pts: [[29, 14], [39, 14]] },
+    ],
+    maxCo2: 7400,
+    budget: 90000, star2: 75000, star3: 66000,
+    tools: ['path', 'cycle', 'dock', 'erase'],
+    incentives: ['hire'],
+    carShare: 1, carChoice: true,
+    bikeShare: 0.1,
+    rentShare: 0.2,
+    hints: ['Cheap bike hire: twice as many people think of hiring, and the ride feels cheaper. It does nothing without docks.', 'People walk to a dock up to 15 minutes away. A side cycleway by the office fits more docks.'],
+    newThings: ['City incentives: pay once for a city-wide scheme'],
+    solution: [
+      { draw: 'cycle', pts: [[5.5, 10.5], [38, 10.5]] },
+      { draw: 'cycle', pts: [[7, 10.5], [7, 17.5]] },
+      { stop: 'dock', at: [6.5, 10.5] },
+      { stop: 'dock', at: [9, 10.5] },
+      { stop: 'dock', at: [10.8, 10.5] },
+      { stop: 'dock', at: [7, 12.6] },
+      { stop: 'dock', at: [7, 14.4] },
+      { stop: 'dock', at: [7, 16.2] },
+      { stop: 'dock', at: [31, 10.5] },
+      { stop: 'dock', at: [35, 10.5] },
+      { incentive: 'hire' },
+    ],
+    traps: [[], [
+      { draw: 'cycle', pts: [[5.5, 10.5], [38, 10.5]] },
+      { draw: 'cycle', pts: [[7, 10.5], [7, 17.5]] },
+      { stop: 'dock', at: [6.5, 10.5] },
+      { stop: 'dock', at: [9, 10.5] },
+      { stop: 'dock', at: [10.8, 10.5] },
+      { stop: 'dock', at: [7, 12.6] },
+      { stop: 'dock', at: [7, 14.4] },
+      { stop: 'dock', at: [7, 16.2] },
       { stop: 'dock', at: [31, 10.5] },
       { stop: 'dock', at: [35, 10.5] },
     ]],

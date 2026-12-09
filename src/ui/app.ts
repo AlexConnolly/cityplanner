@@ -468,7 +468,7 @@ export class App {
     const g = this.game!, el = this.ui.querySelector('.incent') as HTMLElement | null;
     if (!el) return;
     const on = g.plan.hire, edit = g.phase === 'build';
-    el.innerHTML = `<h4>City incentives</h4><div class="line-row ${on ? 'on' : ''}"><div class="sw" style="background:#26a37a">${pixImg('bike', '#ffffff', 2)}</div><div class="nm">Cheap bike hire<div class="wait">Twice as many people hire a bike from a dock. One-off ${fmtMoney(HIRE_COST)}.</div></div>${edit ? `<div class="veh"><button class="${on ? 'del' : 'add'}" data-hire>${on ? 'Cancel' : 'Fund it'}</button></div>` : on ? '<div class="veh">Funded</div>' : ''}</div>`;
+    el.innerHTML = `<h4>City incentives</h4><div class="line-row ${on ? 'on' : ''}"><div class="sw" style="background:#26a37a">${pixImg('bike', '#ffffff', 2)}</div><div class="nm">Cheap bike hire<div class="wait">Twice as many people hire a bike from a dock, and the ride feels cheaper. One-off ${fmtMoney(HIRE_COST)}.</div></div>${edit ? `<div class="veh"><button class="${on ? 'del' : 'add'}" data-hire>${on ? 'Cancel' : 'Fund it'}</button></div>` : on ? '<div class="veh">Funded</div>' : ''}</div>`;
     el.querySelector('[data-hire]')?.addEventListener('click', () => g.setHire(!on));
   }
 
@@ -548,7 +548,7 @@ export class App {
     if (split.walk) rules.push(`<li>${ic('person', '#1f7a5c')} <span><b>${split.walk} walk or ride.</b> On foot, or by bus, train or boat when it is quicker.</span></li>`);
     if (def.bikeShare) rules.push(`<li>${ic('bike', '#26a37a')} <span><b>${Math.round(def.bikeShare * 100)}% own a bike.</b> They ride when a cycleway makes it quicker, but never set out in rain or snow.</span></li>`);
     if (def.tools.includes('dock')) rules.push(`<li>${ic('bike', '#26a37a')} <span><b>Bike docks:</b> ${Math.round((def.rentShare ?? 0.4) * 100)}% of the rest hire a bike when a dock near work has one left. Each dock starts with ${DOCK_BIKES}.</span></li>`);
-    if (def.incentives) rules.push(`<li>${ic('coin', '#26a37a')} <span><b>City incentive allowed:</b> cheap bike hire, ${fmtMoney(HIRE_COST)} from the budget. Twice as many people hire a bike.</span></li>`);
+    if (def.incentives) rules.push(`<li>${ic('coin', '#26a37a')} <span><b>City incentive allowed:</b> cheap bike hire, ${fmtMoney(HIRE_COST)} from the budget. Twice as many people hire a bike, and the ride feels cheaper.</span></li>`);
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
     if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit; trains, boats and bikes do not.</li>`);
