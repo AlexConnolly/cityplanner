@@ -429,6 +429,13 @@ export class Renderer {
     g.fillRect(x + 1 - (bob ? 1 : 0), y - 1, 1, 1);
     g.fillStyle = '#f0c8a0';
     g.fillRect(x, y - 4 - bob, 1, 1);
+    if (this.weather === 'rain') {
+      g.fillStyle = UMBRELLA_COLORS[(p[i * 6 + 4] | 0) % UMBRELLA_COLORS.length];
+      g.fillRect(x - 2, y - 6 - bob, 5, 1);
+      g.fillRect(x - 1, y - 7 - bob, 3, 1);
+      g.fillStyle = '#2a2a32';
+      g.fillRect(x + 1, y - 5 - bob, 1, 1);
+    }
   }
 
   private drawSparkles(g: CanvasRenderingContext2D, ix: number, iy: number, bw: number, bh: number, time: number) {
@@ -491,6 +498,7 @@ export class Renderer {
   }
 }
 
+const UMBRELLA_COLORS = ['#2f2f3a', '#c84a4a', '#3a5ba8', '#e8c040', '#3f8f5a', '#e07a9a'];
 export const PERSON_COLORS = ['#3a5ba8', '#c84a4a', '#3f8f5a', '#d8a030', '#8c6a4a', '#2f2f3a', '#e07a3a', '#3aa0a8', '#8a4fd1'];
 
 let _pool: Img | null = null;
