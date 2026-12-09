@@ -409,6 +409,39 @@ export function busStopModel(): VoxelModel {
   return m;
 }
 
+/** Rows of tilted panels on a gravel pad, 3×2 tiles. */
+export function solarModel(): VoxelModel {
+  const m = new VoxelModel(48, 32, 6);
+  m.box(0, 0, 0, 48, 32, 1, (x, y) => ((x * 7 + y * 3) % 11 === 0 ? C.rockDark : C.concrete));
+  for (let y = 3; y < 30; y += 6) {
+    for (let x = 3; x < 45; x++) {
+      if (x % 7 === 3) m.box(x, y + 1, 1, x + 1, y + 2, 3, C.steel);
+      m.box(x, y, 3, x + 1, y + 2, 4, x % 7 === 2 ? C.steel : C.solar);
+      m.box(x, y + 2, 2, x + 1, y + 4, 3, x % 7 === 2 ? C.steel : C.solar);
+    }
+  }
+  return m;
+}
+
+/** A white tower with three blades; `frame` turns the rotor a third of a blade at a time. */
+export function windModel(frame: number): VoxelModel {
+  const m = new VoxelModel(16, 16, 56);
+  m.box(6, 6, 0, 10, 10, 1, C.concrete);
+  for (let z = 1; z < 38; z++) { const r = z < 20 ? 1 : 0; m.box(7 - r, 7 - r, z, 9 + r, 9 + r, z + 1, C.carWhite); }
+  m.box(6, 7, 38, 10, 10, 41, C.carWhite);
+  m.box(7, 6, 39, 9, 7, 40, C.steel);
+  for (let b = 0; b < 3; b++) {
+    const a = (b / 3 + frame / 9) * Math.PI * 2;
+    for (let r = 1; r < 16; r++) {
+      const x = Math.max(0, Math.min(15, Math.round(8 + Math.cos(a) * r * 0.7))), z = Math.max(0, Math.min(55, Math.round(39.5 + Math.sin(a) * r)));
+      const c = r > 13 ? C.taillight : C.carWhite;
+      m.set(x, 5, z, c); m.set(x, 4, z, c);
+      if (r < 9) m.set(x, 5, Math.min(55, z + 1), c);
+    }
+  }
+  return m;
+}
+
 /** A rack of green hire bikes with a pay post at one end. */
 export function dockModel(): VoxelModel {
   const m = new VoxelModel(14, 5, 8);

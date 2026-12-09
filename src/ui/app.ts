@@ -10,7 +10,7 @@ import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL } from '../game/game';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
 import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, LostCause, stopName, weatherAt, Weather, Forecast, DOCK_BIKES } from '../sim/sim';
-import { STOP_COST, BASE_COST, HIRE_COST } from '../sim/build';
+import { STOP_COST, BASE_COST, HIRE_COST, planOffset } from '../sim/build';
 import { thumbnail } from './thumb';
 import { nightness } from '../render/renderer';
 
@@ -25,6 +25,8 @@ const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; des
   rail: { name: 'Rail', icon: 'rail', key: '', desc: 'Double track for trains. Must cross roads by bridge.' },
   path: { name: 'Path', icon: 'path', key: '', desc: 'Footpath. People walk faster on it. Cheap and green.' },
   cycle: { name: 'Cycleway', icon: 'cycle', key: '', desc: 'Bike lane. Riders go 3× walking pace, but not in rain. People can walk on it too.' },
+  solar: { name: 'Solar farm', icon: 'solar', key: '', desc: 'Offsets 600 kg of CO₂ per rush hour. Needs a clear 3×2 area.' },
+  wind: { name: 'Wind turbine', icon: 'wind', key: '', desc: 'Offsets 1,200 kg of CO₂ per rush hour. Only on windy ground: the coast or a ridge.' },
   dock: { name: 'Bike dock', icon: 'dock', key: '', desc: 'Place on a ground cycleway. Holds 10 hire bikes. People ride from a dock near work to one near home.' },
   bus: { name: 'Bus stop', icon: 'bus', key: '', desc: 'Place on a ground road. Connect stops with the Lines tool.' },
   station: { name: 'Station', icon: 'station', key: '', desc: 'Place on a straight, level rail line.' },
@@ -33,7 +35,7 @@ const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; des
   line: { name: 'Lines', icon: 'line', key: 'L', desc: 'Click stops in order to make a line.<br>A bus, train, boat or plane then runs between them.<br>Add more vehicles in the Lines panel.' },
   erase: { name: 'Erase', icon: 'erase', key: 'X', desc: 'Drag to remove. Right-drag erases with any tool.' },
 };
-const TOOL_ORDER: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'line', 'erase'];
+const TOOL_ORDER: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'solar', 'wind', 'line', 'erase'];
 
 export class App {
   canvas: HTMLCanvasElement;
@@ -530,8 +532,8 @@ export class App {
     }
     const co2 = q('.budget .co2'), max = g.def.maxCo2;
     if (co2 && max !== undefined) {
-      const v = g.sim?.co2 ?? 0;
-      co2.textContent = `CO₂ ${Math.round(v).toLocaleString('en-US')}/${max.toLocaleString('en-US')} kg`;
+      const off = planOffset(g.plan), v = (g.sim?.co2 ?? 0) - off;
+      co2.textContent = `CO₂ ${Math.round(Math.max(0, v)).toLocaleString('en-US')}/${max.toLocaleString('en-US')} kg${off ? ` (−${off.toLocaleString('en-US')} offset)` : ''}`;
       co2.style.color = v > max ? 'var(--bad-d)' : '';
     }
   }
@@ -552,6 +554,7 @@ export class App {
     rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
     if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
     if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit; trains, boats and bikes do not.</li>`);
+    if (def.tools.includes('solar') || def.tools.includes('wind')) rules.push(`<li>${ic('leaf', '#26a37a')} <span><b>Offsets:</b> a solar farm cancels 600 kg for ${fmtMoney(STOP_COST.solar)}, a wind turbine 1,200 kg for ${fmtMoney(STOP_COST.wind)}. Turbines stand only on windy ground. Offsets do nothing for traffic.</span></li>`);
     if (def.forecast) rules.push(`<li class="forecast"><div class="fc-strip">${[0, 15, 30, 45, 60, 90].map((m) => `<div>${wxIcon(weatherAt(def.forecast!, m), 3)}<span>${fmtTime(m)}</span></div>`).join('')}</div><span>${def.forecast.slice(1).map(([at, w]) => `<b>${WX_NAME[w]} from ${fmtTime(at)} PM.</b> ${WX_EFFECT[w]}`).join(' ')}</span></li>`);
     else if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
     for (const z of def.zones ?? []) {
@@ -645,7 +648,7 @@ export class App {
         { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },
         ...(r.fans.total ? [{ ok: r.fans.onTime === r.fans.total, t: `Every fan at the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` }] : []),
         ...(def.maxTrees !== undefined ? [{ ok: r.trees <= def.maxTrees, t: `Cut at most ${def.maxTrees} protected trees (${r.trees})` }] : []),
-        ...(def.maxCo2 !== undefined ? [{ ok: r.co2 <= def.maxCo2, t: `Emissions at most ${fmtCo2(def.maxCo2)} (${fmtCo2(r.co2)})` }] : []),
+        ...(def.maxCo2 !== undefined ? [{ ok: r.co2 - r.offset <= def.maxCo2, t: `Emissions at most ${fmtCo2(def.maxCo2)} (${fmtCo2(r.co2 - r.offset)}${r.offset ? ` after ${Math.round(r.offset).toLocaleString('en-US')} kg offset` : ''})` }] : []),
         { ok: r.success && r.cost <= def.star2, t: `Spend at most ${fmtMoney(def.star2)}` },
         { ok: r.success && r.cost <= def.star3, t: `Spend at most ${fmtMoney(def.star3)}` },
       ];

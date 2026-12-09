@@ -4,7 +4,7 @@
 import sys, json, asyncio
 from playwright.async_api import async_playwright
 
-ORDER = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock']
+ORDER = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'solar', 'wind']
 import os
 DEBUG = os.environ.get("DEBUG") == "1"
 RETRY = os.environ.get("RETRY") == "1"

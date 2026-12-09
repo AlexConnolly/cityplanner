@@ -1,5 +1,5 @@
 import { World } from './world';
-import { Plan, TLine, Stop, LineMode } from './plan';
+import { Plan, TLine, Stop, LineMode, TRANSIT_STOP } from './plan';
 import { Building, Pt, Zone, T, NetEdge } from './types';
 import { WalkGrid, WALK_SPEED, MinHeap } from './walk';
 import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route, JUNCTION_CLEAR } from './links';
@@ -329,7 +329,7 @@ export class Sim {
     if (!runs.length) return null;
     const ck = isOffice ? `${p.office.id}:${p.home.id}` : '';
     if (ck && this.transitCache.has(ck)) return this.transitCache.get(ck)!;
-    const stops = [...this.plan.stops.values()];
+    const stops = [...this.plan.stops.values()].filter((s) => TRANSIT_STOP(s.kind));
     const homeKey = 'b' + p.home.id;
     // walking minutes from origin to each stop, and from each stop to home
     const toStop = new Map<number, number>(), toHome = new Map<number, number>();

@@ -9,7 +9,19 @@ export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, r
 export const HIRE_COST = 15000;
 export const RAISED_MULT = 2.5;
 export const BRIDGE_MULT = 3;
-export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000, dock: 3000 };
+export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000, dock: 3000, solar: 25000, wind: 40000 };
+/** kg of CO₂ each offset cancels per rush hour. */
+export const OFFSET_KG: Partial<Record<StopKind, number>> = { solar: 600, wind: 1200 };
+export const planOffset = (plan: Plan) => [...plan.stops.values()].reduce((a, s) => a + (OFFSET_KG[s.kind] ?? 0), 0);
+
+/** Ridges and coast: a tile with water or mountain within a tile and a half. Wind turbines stand only here. */
+export function windy(world: World, xi: number, yi: number) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const t = world.tile(xi + dx, yi + dy);
+    if (t === T.Water || t === T.Mountain) return true;
+  }
+  return false;
+}
 
 export interface BuildRules {
   zones: Zone[];
@@ -531,7 +543,12 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
     if (!wd) return null;
     return { x: xi + 0.5, y: yi + 0.5, h: 0, ang: Math.atan2(wd[1], wd[0]) };
   }
-  if (kind === 'airport') {
+  if (kind === 'wind') {
+    const xi = Math.floor(x), yi = Math.floor(y), t = world.tile(xi, yi);
+    if (t < 0 || t === T.Water || t === T.Mountain || world.tileTaken(xi, yi) || !windy(world, xi, yi)) return null;
+    return { x: xi + 0.5, y: yi + 0.5, h: 0, ang: 0 };
+  }
+  if (kind === 'airport' || kind === 'solar') {
     // 3x2 tile footprint of flat, free land with the min corner at (xi, yi)
     const xi = Math.floor(x - 1), yi = Math.floor(y - 0.5);
     for (let yy = yi; yy < yi + 2; yy++) for (let xx = xi; xx < xi + 3; xx++) {
@@ -545,12 +562,15 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
 
 export function canPlaceStop(world: World, plan: Plan, rules: BuildRules, kind: StopKind, x: number, y: number): { ok: boolean; reason?: string; at?: { x: number; y: number; h: number; ang: number } } {
   const at = stopAnchor(world, plan, kind, x, y);
-  if (!at) return { ok: false, reason: kind === 'bus' ? 'Place bus stops on a ground road' : kind === 'dock' ? 'Place bike docks on a ground cycleway' : kind === 'station' ? 'Place stations on a level rail line' : kind === 'pier' ? 'Place piers on the shore' : 'Airports need a clear 3×2 area' };
-  const minGap = kind === 'bus' || kind === 'dock' ? 1.5 : kind === 'station' ? 3 : kind === 'pier' ? 1.5 : 4;
+  if (!at) return { ok: false, reason: kind === 'bus' ? 'Place bus stops on a ground road' : kind === 'dock' ? 'Place bike docks on a ground cycleway' : kind === 'wind' ? 'Wind turbines need windy ground: the coast or a ridge' : kind === 'solar' ? 'Solar farms need a clear 3×2 area' : kind === 'station' ? 'Place stations on a level rail line' : kind === 'pier' ? 'Place piers on the shore' : 'Airports need a clear 3×2 area' };
+  const minGap = kind === 'wind' ? 1 : kind === 'solar' ? 3 : kind === 'bus' || kind === 'dock' ? 1.5 : kind === 'station' ? 3 : kind === 'pier' ? 1.5 : 4;
   for (const s of plan.stops.values()) if (Math.hypot(s.x - at.x, s.y - at.y) < minGap) return { ok: false, reason: 'Too close to another stop', at };
   if (zoneAt(rules.zones, at.x, at.y, 'noBuild')) return { ok: false, reason: 'Construction is not allowed here', at };
-  if (kind === 'airport') {
-    for (const e of plan.net.edges.values()) for (const p of e.pts) if (p.x > at.x - 1.6 && p.x < at.x + 1.6 && p.y > at.y - 1.1 && p.y < at.y + 1.1 && p.h < 0.5) return { ok: false, reason: 'Airports need a clear 3×2 area', at };
+  if (kind === 'airport' || kind === 'solar') {
+    for (const e of plan.net.edges.values()) for (const p of e.pts) if (p.x > at.x - 1.6 && p.x < at.x + 1.6 && p.y > at.y - 1.1 && p.y < at.y + 1.1 && p.h < 0.5) return { ok: false, reason: kind === 'solar' ? 'Solar farms need a clear 3×2 area' : 'Airports need a clear 3×2 area', at };
+  }
+  if (kind === 'wind') {
+    for (const e of plan.net.edges.values()) for (const p of e.pts) if (Math.abs(p.x - at.x) < 0.6 && Math.abs(p.y - at.y) < 0.6 && p.h < 0.5) return { ok: false, reason: 'Turbines need a clear tile', at };
   }
   return { ok: true, at };
 }
@@ -598,7 +618,7 @@ export function clearedTrees(world: World, edges: NetEdge[], pads: Pt[] = []): S
   return out;
 }
 
-export const airportPads = (plan: Plan, locked?: boolean): Pt[] => [...plan.stops.values()].filter((s) => s.kind === 'airport' && (!locked || s.locked));
+export const airportPads = (plan: Plan, locked?: boolean): Pt[] => [...plan.stops.values()].filter((s) => (s.kind === 'airport' || s.kind === 'solar') && (!locked || s.locked));
 
 export function natureTreesCut(world: World, plan: Plan) {
   let n = 0;

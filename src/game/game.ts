@@ -2,9 +2,9 @@ import { Renderer, DynSprite, buildingHeight } from '../render/renderer';
 import { toScreen, LAND_H } from '../render/iso';
 import { vehicleSprites, dirIndex, propSprite } from '../render/sprites';
 import { World } from '../sim/world';
-import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR, VEHICLE_WORD } from '../sim/plan';
-import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building } from '../sim/types';
-import { HIRE_COST, planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
+import { Plan, Stop, StopKind, LineMode, LINE_COLORS, STOP_FOR, VEHICLE_WORD, TRANSIT_STOP } from '../sim/plan';
+import { Pt, Pt3, HW, LineKind, RAISED_H, ZoneRule, Building, T } from '../sim/types';
+import { HIRE_COST, windy, planLine, buildablePrefix, extendStroke, commitLine, eraseAt, BuildPlan, canPlaceStop, placeStop, planCost, STOP_COST, BuildRules, tidy, airportPads } from '../sim/build';
 import { Sim, DT, DEADLINE, DOCK_BIKES, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute, crossKey, ACCESS_R } from '../sim/sim';
 import { sampleAt } from '../sim/geom';
 import { LinkGraph } from '../sim/links';
@@ -25,8 +25,17 @@ export interface GameHooks {
 }
 
 
-const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport', dock: 'dock' };
+const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport', dock: 'dock', solar: 'solar', wind: 'wind' };
 const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path', cycle: 'cycle' };
+
+function windyTiles(w: World) {
+  const out: [number, number][] = [];
+  for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) {
+    const t = w.tile(x, y);
+    if (t !== T.Water && t !== T.Mountain && t >= 0 && windy(w, x, y)) out.push([x, y]);
+  }
+  return out;
+}
 
 interface Particle { x: number; y: number; h: number; t: number; kind: 'heart' | 'puff' | 'spark' | 'join'; }
 
@@ -78,6 +87,7 @@ export class Game {
   facts: Fact[] = [];
   /** Live traffic heat during the run (from level 21, H). */
   heatLive = false;
+  private windyTiles?: [number, number][];
 
   setHeat(layer: HeatLayer | null) {
     if (layer && !this.heat) {
@@ -400,7 +410,7 @@ export class Game {
       else this.hooks.toast('Click a stop to start a line', 'info');
       return;
     }
-    if (s.kind === 'dock') { sfx('invalid'); this.hooks.toast('Bike docks need no line: people ride from dock to dock', 'info'); return; }
+    if (!TRANSIT_STOP(s.kind)) { sfx('invalid'); this.hooks.toast(s.kind === 'dock' ? 'Bike docks need no line: people ride from dock to dock' : 'Lines connect stops, stations, piers and airports', 'info'); return; }
     if (!this.lineDraft) {
       const lim = this.def.limits?.lines;
       if (lim !== undefined && this.plan.lines.size >= lim) { sfx('invalid'); this.hooks.toast(`Only ${lim} lines allowed in this level`, 'bad'); return; }
@@ -494,7 +504,7 @@ export class Game {
   stopAt(x: number, y: number): Stop | null {
     let best: Stop | null = null, bd = 0.9;
     for (const s of this.plan.stops.values()) {
-      const r = s.kind === 'airport' ? 1.6 : s.kind === 'station' ? 1.2 : 0.9;
+      const r = s.kind === 'airport' || s.kind === 'solar' ? 1.6 : s.kind === 'station' ? 1.2 : 0.9;
       const d = Math.hypot(s.x - x, s.y - y);
       if (d < r && d < bd + (r - 0.9)) { bd = d; best = s; }
     }
@@ -617,7 +627,7 @@ export class Game {
     if (this.phase === 'build' && !this.stroke && !this.anchor) {
       if (this.tool === 'line' && this.lineDraft) {
         const kind = this.plan.stops.get(this.lineDraft[0])!.kind;
-        const word = { bus: ['Bus', 'bus stop'], station: ['Train', 'station'], pier: ['Ferry', 'pier'], airport: ['Flight', 'airport'], dock: ['Bike', 'dock'] }[kind];
+        const word = { bus: ['Bus', 'bus stop'], station: ['Train', 'station'], pier: ['Ferry', 'pier'], airport: ['Flight', 'airport'], dock: ['Bike', 'dock'], solar: ['', ''], wind: ['', ''] }[kind];
         const next = this.hoverStop ? (this.hoverStop.kind === kind ? 'Click to add this stop' : `Pick a ${word[1]}`) : `Click a ${word[1]} to add it · Enter to finish`;
         this.hooks.tip(this.mouse.x, this.mouse.y, `<b>${word[0]} line · ${this.lineDraft.length} ${this.lineDraft.length === 1 ? 'stop' : 'stops'}</b><div class="sub">${next} · Backspace drops the last</div>`);
       } else if (this.tool === 'line') {
@@ -653,7 +663,7 @@ export class Game {
     if (k === '-') this.zoomAt(-1, innerWidth / 2, innerHeight / 2);
     const n = parseInt(k, 10);
     if (n >= 1 && n <= 9) {
-      const order: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock'];
+      const order: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'solar', 'wind'];
       const avail = order.filter((t) => this.def.tools.includes(t));
       if (avail[n - 1]) this.setTool(avail[n - 1]);
     }
@@ -774,6 +784,8 @@ export class Game {
         spr = propSprite('dock', quant(s.ang));
         key = x + y + 0.1;
       }
+      else if (s.kind === 'solar') { spr = propSprite('solar', 0); key = s.x + s.y + 1.2; }
+      else if (s.kind === 'wind') { spr = propSprite(`wind${Math.floor(this.time * 9) % 3}` as 'wind0', 0); key = s.x + s.y + 0.5; }
       else { spr = propSprite('airport', 0); key = s.x + s.y + 1.2; }
       const [sx, sy] = toScreen(P, x, y, LAND_H + s.h);
       dyn.push({ key, spr, x: sx, y: sy });
@@ -1001,6 +1013,7 @@ export class Game {
       }
       g.lineWidth = 1;
     } else for (const s of this.plan.stops.values()) {
+      if (!TRANSIT_STOP(s.kind)) continue;
       const lines = [...this.plan.lines.values()].filter((l) => l.stops.includes(s.id));
       const [x, y] = sp(s.x, s.y, s.h + (s.kind === 'station' ? 1.0 : s.kind === 'airport' ? 1.4 : 0.75));
       const hl = this.hoverStop === s || this.lineDraft?.includes(s.id);
@@ -1079,6 +1092,12 @@ export class Game {
       g.fillStyle = 'rgba(240,90,80,0.25)';
       g.beginPath(); g.ellipse(Math.round(x), Math.round(y), 0.45 * 22.6, 0.45 * 11.3, 0, 0, Math.PI * 2); g.fill(); g.stroke();
     }
+    // windy ground, where turbines can stand
+    if (this.phase === 'build' && this.tool === 'wind') {
+      this.windyTiles ??= windyTiles(this.world);
+      g.fillStyle = 'rgba(214,250,190,0.32)';
+      for (const [x, y] of this.windyTiles) { g.beginPath(); g.moveTo(...sp(x, y)); g.lineTo(...sp(x + 1, y)); g.lineTo(...sp(x + 1, y + 1)); g.lineTo(...sp(x, y + 1)); g.fill(); }
+    }
     // stop placement ghost
     const sk = STOP_TOOLS[this.tool];
     if (this.phase === 'build' && sk && this.mouse.inside) {
@@ -1087,7 +1106,7 @@ export class Game {
         const [x, y] = sp(r.at.x, r.at.y, r.at.h);
         g.strokeStyle = r.ok ? '#ffffff' : '#e0534a';
         g.lineWidth = 1;
-        const rad = sk === 'airport' ? 30 : sk === 'station' ? 18 : 9;
+        const rad = sk === 'airport' || sk === 'solar' ? 30 : sk === 'station' ? 18 : 9;
         g.beginPath(); g.ellipse(Math.round(x), Math.round(y), rad, rad / 2, 0, 0, Math.PI * 2); g.stroke();
       }
     }
@@ -1311,6 +1330,7 @@ export class Game {
     if (this.phase !== 'build' || this.tool !== 'line') return;
     const dpr = this.r.dpr, u = Math.max(1, Math.round(2 * dpr)), w = 32 * dpr, h = 26 * dpr;
     for (const s of this.plan.stops.values()) {
+      if (!TRANSIT_STOP(s.kind)) continue;
       const [x0, y0] = toPx(s.x, s.y, s.h);
       const x = Math.round(x0), top = Math.round(y0 - h - 12 * dpr);
       sc.fillStyle = '#24324a';
@@ -1436,13 +1456,15 @@ const PIN = [
 ];
 const PIN_COL = { k: '#24324a', o: '#f28c38' };
 const PERSON = ['.##.', '.##.', '####', '####', '.##.', '.#.#', '.#.#'];
-const STOP_COL: Record<StopKind, string> = { bus: '#e7a91e', station: '#e0534a', pier: '#3b82f6', airport: '#8b5cf6', dock: '#26a37a' };
+const STOP_COL: Record<StopKind, string> = { bus: '#e7a91e', station: '#e0534a', pier: '#3b82f6', airport: '#8b5cf6', dock: '#26a37a', solar: '#34405e', wind: '#9aa6b8' };
 const STOP_ICON: Record<StopKind, string[]> = {
   bus: ['#########', '#.#.#.#.#', '#########', '#########', '.##...##.'],
   station: ['.#######.', '##.#.#.##', '#########', '.#.#.#.#.', '#.......#'],
   pier: ['...##....', '..####...', '#########', '.#######.', '..#####..'],
   airport: ['....#....', '#...##...', '#########', '#...##...', '....#....'],
   dock: ['.....#...', '..####...', '.##.#.##.', '#..#.#..#', '.##...##.'],
+  solar: [],
+  wind: [],
 };
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };

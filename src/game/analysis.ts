@@ -1,6 +1,7 @@
 import { Sim, Person, stopName, posOnEdge } from '../sim/sim';
 import type { Pt } from '../sim/types';
 import { fmtTime, fmtCo2 } from '../util';
+import { OFFSET_KG, planOffset } from '../sim/build';
 
 export type HeatLayer = 'traffic' | 'choices' | 'carbon';
 export interface Fact { at: Pt; title: string; line: string; tone: 'red' | 'amber' | 'blue' | 'ink' | 'co2'; score: number; }
@@ -110,6 +111,12 @@ function carbon(sim: Sim): Fact[] {
     out.push({ at, title: `Road · ${fmtCo2(r.c + r.b)}`, line: `${pct(r.c + r.b, total)} of the run.${r.b > 0.5 ? ` Cars ${kg(r.c)}, buses ${kg(r.b)}.` : ' All from cars.'}`, tone: 'co2', score: r.c + r.b });
   }
   const drivers = sim.people.filter((p) => p.mode === 'car');
+  const offsets = [...sim.plan.stops.values()].filter((s) => OFFSET_KG[s.kind]);
+  if (offsets.length) {
+    const n = (k: string) => offsets.filter((s) => s.kind === k).length, w = n('wind'), so = n('solar');
+    const what = [w && plural(w, 'turbine'), so && plural(so, 'solar farm')].filter(Boolean).join(', ');
+    out.push({ at: offsets[0], title: `Offsets · ${fmtCo2(planOffset(sim.plan))}`, line: `CO₂ made ${kg(sim.co2)}. Offset ${kg(planOffset(sim.plan))} (${what}).`, tone: 'co2', score: total });
+  }
   if (cars > 0) out.push({ at: centre(drivers.length ? drivers : sim.people), title: `Cars · ${pct(cars, total)} of CO₂`, line: `${plural(drivers.length, 'driver')}, about ${kg(cars / Math.max(1, drivers.length))} each.${buses > 0.5 ? ` Buses made ${kg(buses)}.` : ''}`, tone: 'co2', score: cars * 0.5 });
   return out;
 }

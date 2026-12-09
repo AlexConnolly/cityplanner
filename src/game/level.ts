@@ -3,12 +3,12 @@ import { Plan, LineMode, StopKind } from '../sim/plan';
 import { parseMap } from '../sim/mapparse';
 import { BuildingKind, LineKind, Zone, Pt3 } from '../sim/types';
 import type { Weather, Forecast, SimConfig } from '../sim/sim';
-import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads } from '../sim/build';
+import { BuildRules, commitLine, planLine, tidy, planCost, clearedTrees, canPlaceStop, placeStop, airportPads, planOffset } from '../sim/build';
 import { SHOW_TIME } from '../sim/sim';
 import type { Sim, LostCause, Person } from '../sim/sim';
 import { fmtCo2, fmtTime } from '../util';
 
-export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'cycle' | 'dock' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
+export type ToolId = 'road' | 'highway' | 'rail' | 'path' | 'cycle' | 'dock' | 'solar' | 'wind' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
 export type Feature = 'raised' | 'intercity';
 
 export type BSpec =
@@ -164,6 +164,8 @@ export interface RunResult {
   stars: number;
   trees: number;
   co2: number;
+  /** kg cancelled by solar farms and wind turbines. */
+  offset: number;
   avgTrip: number;
   byMode: { walk: number; car: number; transit: number; bike: number };
   failReasons: string[];
@@ -193,8 +195,9 @@ export function evaluate(def: LevelDef, world: World, plan: Plan, sim: Sim): Run
   if (onTime < total) fail.push(`${total - onTime} ${total - onTime === 1 ? 'worker was' : 'workers were'} not home by 6:30`);
   if (fans.onTime < fans.total) fail.push(`${fans.total - fans.onTime} ${fans.total - fans.onTime === 1 ? 'fan' : 'fans'} missed the ${fmtTime(def.showTime ?? SHOW_TIME)} show`);
   if (def.maxTrees !== undefined && trees > def.maxTrees) fail.push(`Cut down ${trees} protected trees (max ${def.maxTrees})`);
-  if (def.maxCo2 !== undefined && sim.co2 > def.maxCo2) fail.push(`Emissions of ${fmtCo2(sim.co2)} went over the ${fmtCo2(def.maxCo2)} limit`);
+  const offset = planOffset(plan), net = sim.co2 - offset;
+  if (def.maxCo2 !== undefined && net > def.maxCo2) fail.push(`Emissions of ${fmtCo2(net)}${offset ? ' after offsets' : ''} went over the ${fmtCo2(def.maxCo2)} limit`);
   const success = fail.length === 0;
   const stars = success ? (cost <= def.star3 ? 3 : cost <= def.star2 ? 2 : 1) : 0;
-  return { success, onTime, total, fans, late: st.total - onTime - fans.onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail, causes: success ? [] : sim.lostReport() };
+  return { success, onTime, total, fans, late: st.total - onTime - fans.onTime - st.stuck, stuck: st.stuck, cost, stars, trees, co2: sim.co2, offset, avgTrip: st.avgTrip, byMode: st.byMode, failReasons: fail, causes: success ? [] : sim.lostReport() };
 }

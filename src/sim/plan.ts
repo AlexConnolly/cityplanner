@@ -1,6 +1,8 @@
 import { Network } from './network';
 
-export type StopKind = 'bus' | 'station' | 'pier' | 'airport' | 'dock';
+export type StopKind = 'bus' | 'station' | 'pier' | 'airport' | 'dock' | 'solar' | 'wind';
+/** Stops that lines can serve. */
+export const TRANSIT_STOP = (k: StopKind) => k === 'bus' || k === 'station' || k === 'pier' || k === 'airport';
 export type LineMode = 'bus' | 'train' | 'intercity' | 'ferry' | 'air';
 
 export interface Stop {

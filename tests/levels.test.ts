@@ -19,7 +19,7 @@ function run(def: LevelDef, steps: SolStep[]) {
   return { world, plan, sim, r: evaluate(def, world, plan, sim) };
 }
 
-const TOOL_OF: Record<string, string> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path', cycle: 'cycle', dock: 'dock', bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
+const TOOL_OF: Record<string, string> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path', cycle: 'cycle', dock: 'dock', solar: 'solar', wind: 'wind', bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
 
 describe('level catalogue', () => {
   it('has unique sequential ids', () => {

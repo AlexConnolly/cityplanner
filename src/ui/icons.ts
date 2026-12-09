@@ -134,7 +134,7 @@ function lineTileURL(kind: LineKind, raised: boolean, scale: number) {
   return c.toDataURL();
 }
 
-export type ToolIcon = 'road' | 'highway' | 'rail' | 'path' | 'cycle' | 'dock' | 'raised' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase' | 'train' | 'intercity' | 'ferry' | 'plane' | 'tree';
+export type ToolIcon = 'road' | 'highway' | 'rail' | 'path' | 'cycle' | 'dock' | 'solar' | 'wind' | 'raised' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase' | 'train' | 'intercity' | 'ferry' | 'plane' | 'tree';
 
 export function toolIcon(t: ToolIcon, scale = 2): string {
   const k = 'tool:' + t + scale;
@@ -145,6 +145,8 @@ export function toolIcon(t: ToolIcon, scale = 2): string {
   switch (t) {
     case 'road': case 'highway': case 'rail': case 'path': case 'cycle': url = lineTileURL(t, false, scale); break;
     case 'dock': url = spriteURL(propSprite('dock', Math.PI / 2), scale); break;
+    case 'solar': url = spriteURL(propSprite('solar'), scale * 0.45); break;
+    case 'wind': url = spriteURL(propSprite('wind0'), scale * 0.55); break;
     case 'raised': url = lineTileURL('road', true, scale); break;
     case 'bus': url = spriteURL(vs.bus.dirs[28], scale); break;
     case 'train': url = spriteURL(vs.train.dirs[28], scale); break;
