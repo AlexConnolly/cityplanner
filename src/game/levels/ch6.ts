@@ -4,6 +4,7 @@ import { MapB, street } from './mapgen';
 const L52 = new MapB(42, 20, 52).blob(20, 10, 5, 4.5, '~').blob(10, 17, 3, 1.3, 'f').blob(32, 2.5, 3, 1.2, ',').rows();
 const L53 = new MapB(42, 20, 53).blob(20, 15.5, 6, 2.5, 'f').blob(20, 5, 5, 2, ',').blob(33, 17.5, 3, 1.2, 'f').rows();
 const L55 = new MapB(60, 20, 55).blob(30, 3.5, 6, 2, '~').blob(16, 14, 4, 1.6, 'f').blob(44, 14, 4, 1.6, 'f').rows();
+const L56 = new MapB(46, 22, 56).blob(12, 4, 4, 1.5, 'f').blob(12, 16, 3, 1.3, ',').rows();
 const L51 = new MapB(40, 18, 51).blob(14, 3, 4, 1.4, 'f').blob(14, 15, 4, 1.4, ',').blob(30, 9, 2.5, 1, ',').rows();
 
 export const CH6: LevelDef[] = [
@@ -53,6 +54,33 @@ export const CH6: LevelDef[] = [
       { draw: 'cycle', pts: [[31.5, 9], [46, 10], [49, 10]] },
     ],
     traps: [[], [{ draw: 'cycle', pts: [[28.5, 9], [14, 10], [4, 10]] }], [{ draw: 'path', pts: [[28.5, 9], [14, 10], [4, 10]] }, { draw: 'path', pts: [[31.5, 9], [46, 10], [56, 10]] }]],
+  },
+  {
+    id: 56, chapter: 2, name: 'Bike Bridge',
+    blurb: 'A highway splits the town from north to south. The office is on one side, every home on the other, and nobody can walk or ride across a highway.',
+    map: L56,
+    buildings: [['office', 3, 9, 2, 2, 300], ...street('house', 24, 4, 5, 2.8, 15), ...street('house', 30, 16, 5, 2.4, 15)],
+    prebuilt: [
+      { draw: 'road', pts: [[4, 11.5], [4, 19]] },
+      { draw: 'road', pts: [[4, 19], [21, 19]] },
+      { draw: 'highway', pts: [[21, 21.2], [21, 0.8]] },
+      { draw: 'road', pts: [[21, 4], [38, 4]] },
+      { draw: 'road', pts: [[21, 16], [42, 16]] },
+    ],
+    maxCo2: 8000,
+    budget: 40000, star2: 26000, star3: 20000,
+    tools: ['road', 'path', 'cycle', 'erase'],
+    features: ['raised'],
+    carShare: 1, carChoice: true,
+    bikeShare: 0.5,
+    hints: ['Press Q to draw raised, and the cycleway rides over the highway.', 'A raised line needs room for its ramps.'],
+    newThings: ['Raised cycleways: ride over highways'],
+    solution: [
+      { draw: 'cycle', pts: [[5.5, 10], [16, 10]] },
+      { draw: 'cycle', pts: [[16, 10], [26, 10]], raised: true },
+      { draw: 'cycle', pts: [[26, 10], [30, 10]] },
+    ],
+    traps: [[], [{ draw: 'cycle', pts: [[5.5, 10], [19, 10]] }]],
   },
   {
     id: 52, chapter: 2, name: 'Dock Life',
