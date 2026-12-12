@@ -249,6 +249,7 @@ export class App {
         <button class="btn primary big" data-a="play">${pixImg('play', '#24324a', 4)} Play</button>
         <button class="btn big" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
         <button class="btn big" data-a="credits">${pixImg('info', '#24324a', 3)} Credits</button>
+        ${window.desktop ? `<button class="btn big" data-a="quit">${pixImg('back', '#24324a', 3)} Quit</button>` : ''}
       </div>
       <div class="menu-foot">${rank()} · ${totalStars()} ${pixImg('star', '#f6b93b', 2)}</div>`;
     this.ui.appendChild(el);
@@ -256,6 +257,7 @@ export class App {
     el.querySelector('[data-a=play]')!.addEventListener('click', () => this.fade(() => this.showPicker()));
     el.querySelector('[data-a=settings]')!.addEventListener('click', () => this.settings());
     el.querySelector('[data-a=credits]')!.addEventListener('click', () => this.credits());
+    el.querySelector('[data-a=quit]')?.addEventListener('click', () => window.desktop!.quit());
   }
 
   // ------------------------------------------------------------------ picker
