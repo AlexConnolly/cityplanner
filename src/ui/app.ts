@@ -5,8 +5,8 @@ import { LEVELS, CHAPTERS, levelById } from '../game/levels';
 import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
 import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
-import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, worstPart, NEAR_MIN } from '../game/analysis';
-import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL, MOODS, MOOD_COL } from '../game/game';
+import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, worstPart } from '../game/analysis';
+import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL } from '../game/game';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
 import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, TransitParts, LostCause, stopName, weatherAt, Weather, Forecast, DOCK_BIKES } from '../sim/sim';
@@ -715,20 +715,18 @@ export class App {
     this.ui.querySelector('#heatui')?.remove();
     const el = document.createElement('div');
     el.id = 'heatui';
-    const title: Record<HeatLayer, string> = { traffic: 'Where people lost time', choices: 'How people chose to travel', carbon: 'Where the CO₂ came from', people: 'Who could be won over' };
-    const legend: Record<HeatLayer, string> = {
+    const title: Record<Exclude<HeatLayer, 'people'>, string> = { traffic: 'Where people lost time', choices: 'How people chose to travel', carbon: 'Where the CO₂ came from' };
+    const legend: Record<Exclude<HeatLayer, 'people'>, string> = {
       traffic: `Free ${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')} Stuck`,
       choices: `<i style="background:#f08a3c"></i> cars <i style="background:#4f8ff0"></i> lines <i style="background:#34c778"></i> on foot or bike`,
       carbon: `<i style="background:#967 ;background:rgba(150,110,200,.8)"></i> bigger cloud, more CO₂`,
-      people: 'Each pie is one home. Hover it for the trip, part by part.',
     };
     const layers: HeatLayer[] = ['traffic', 'choices', 'carbon', ...(homeMoods(g.sim!).size ? ['people' as const] : [])];
     const facts = g.facts;
     el.innerHTML = `<div class="heat-tabs panel">${layers.map((l) => `<button class="${l === layer ? 'on' : ''}" data-l="${l}">${cap(l)}</button>`).join('')}</div>
-      <div class="heat-facts panel"><div class="kicker">Heatmap · ${layer}</div><h4>${title[layer]}</h4>
-        ${layer === 'people' ? this.moodSummary(r) : ''}
-        ${facts.length ? facts.map((f, i) => `<button class="hfact" data-f="${i}"><span class="n" style="background:${TONE_COL[f.tone]}">${i + 1}</span><span class="tx"><b>${f.title}</b><span>${f.line}</span>${f.fix ? `<span class="fix">${f.fix}</span>` : ''}</span></button>`).join('') : `<p class="hnone">${layer === 'people' ? 'Nobody came close to leaving the car.' : 'Nothing held anyone up.'}</p>`}
-        <div class="hlegend">${legend[layer]}</div></div>
+      ${layer === 'people' ? this.moodBadge(r) : `<div class="heat-facts panel"><div class="kicker">Heatmap · ${layer}</div><h4>${title[layer]}</h4>
+        ${facts.length ? facts.map((f, i) => `<button class="hfact" data-f="${i}"><span class="n" style="background:${TONE_COL[f.tone]}">${i + 1}</span><span class="tx"><b>${f.title}</b><span>${f.line}</span></span></button>`).join('') : '<p class="hnone">Nothing held anyone up.</p>'}
+        <div class="hlegend">${legend[layer]}</div></div>`}
       <div class="heat-actions"><button class="btn" data-a="back">Back to results</button><button class="btn primary" data-a="edit">Edit design</button></div>`;
     this.ui.appendChild(el);
     this.ui.classList.add('heat-mode');
@@ -740,50 +738,41 @@ export class App {
     el.querySelector('[data-a=edit]')!.addEventListener('click', () => { const pins = facts.slice(0, 2).map((f) => f.at); close(); g.stopRun(); g.pins = pins; });
   }
 
-  /** Car owners by how close they came to leaving the car, and how many more the CO₂ cap needs. */
-  private moodSummary(r: RunResult) {
+  /** People heatmap badge: one big number, how many more drivers the CO₂ cap needs, or else how many nearly switched. */
+  private moodBadge(r: RunResult) {
     const g = this.game!, sim = g.sim!, ps = [...homeMoods(sim).values()].flat();
-    const n = Object.fromEntries(MOODS.map((m) => [m, ps.filter((p) => moodOf(p) === m).length]));
-    const words = { switched: 'left the car', near: `nearly did <em>· at most ${NEAR_MIN} min slower</em>`, far: 'won’t yet <em>· much slower</em>', none: 'had no other way' };
-    const net = r.co2 - r.offset, cap = g.def.maxCo2;
-    let capLine = '';
+    const near = ps.filter((p) => moodOf(p) === 'near').length, net = r.co2 - r.offset, cap = g.def.maxCo2;
+    let need: number | null = null;
     if (cap && net > cap && r.byMode.car) {
       let carKg = 0;
       for (const h of sim.heat.edges.values()) for (const v of h.co2Car) carKg += v;
-      const each = carKg / r.byMode.car, need = Math.ceil((net - cap) / each);
-      capLine = `<div class="mcap">Over the cap by ${fmtCo2(net - cap)}. Each driver adds about ${fmtCo2(each)}.<b>Win ${need} more ${need === 1 ? 'driver' : 'drivers'} to pass.</b></div>`;
+      need = Math.ceil((net - cap) / (carKg / r.byMode.car));
     }
-    return `<div class="mbar">${MOODS.map((m) => n[m] ? `<i style="flex:${n[m]};background:${MOOD_COL[m]}"></i>` : '').join('')}</div>
-      <div class="mkey">${MOODS.filter((m) => n[m]).map((m) => `<div><i style="background:${MOOD_COL[m]}"></i>${n[m]} ${words[m]}</div>`).join('')}</div>${capLine}
-      ${g.facts.length ? '<div class="mhead">What would change their minds</div>' : ''}`;
+    return `<div class="heat-badge panel"><b>${need ?? near}</b><span>${pixImg('car', '#24324a', 3)}<i>›</i>${pixImg(this.lineIcon(), '#26a37a', 3)}</span><em>${need !== null ? 'more to pass' : 'nearly switched'}</em></div>`;
   }
 
-  /** Hover card for a home on the People heatmap: who chose what, and the car against their best other way, part by part. */
+  private lineIcon() {
+    return this.game!.sim!.runs.some((r) => r.mode === 'train' || r.mode === 'intercity') ? 'train' : 'bus';
+  }
+
+  /** Hover card for a home on the People heatmap: car minutes against the line trip, part by part, in icons. */
   private moodTip(cx: number, cy: number) {
     const hit = this.game!.homeAt(cx, cy);
     if (!hit) { this.tip(0, 0, null); return; }
-    const { b, ps } = hit, cnt = (m: string) => ps.filter((p) => moodOf(p) === m).length;
-    const av = (f: (p: Person) => number | undefined) => { const v = ps.map(f).filter((x): x is number => x !== undefined); return v.length ? v.reduce((a, c) => a + c, 0) / v.length : undefined; };
+    const av = (f: (p: Person) => number | undefined) => { const v = hit.ps.map(f).filter((x): x is number => x !== undefined); return v.length ? v.reduce((a, c) => a + c, 0) / v.length : undefined; };
     const car = av((p) => p.seen!.carFelt), tr = av((p) => p.seen!.transit), bike = av((p) => p.seen!.bike);
-    const parts = (['toStop', 'wait', 'ride', 'home'] as (keyof TransitParts)[]).map((k) => [k, av((p) => p.seen!.transitParts?.[k]) ?? 0] as const);
-    const name: Record<keyof TransitParts, string> = { toStop: 'walk to stop', wait: 'wait', ride: 'ride', home: 'walk home' };
-    const col: Record<keyof TransitParts, string> = { toStop: '#cfe9dc', wait: '#f3e2b4', ride: '#c9d8f2', home: '#f2b8a0' };
-    const top = Math.max(car ?? 0, tr ?? 0, bike ?? 0), px = (m: number) => Math.max(14, (m / top) * 260);
-    const bar = (label: string, segs: [string, number, string][]) => `<div class="mt-row"><span>${label}</span><div>${segs.filter(([, m]) => m >= 0.5).map(([t, m, c]) => `<i style="width:${px(m)}px;background:${c}">${t}</i>`).join('')}</div></div>`;
-    const rows = [car !== undefined ? bar('Car', [[`${Math.round(car)}`, car, '#e9dcc6']]) : '',
-      tr !== undefined ? bar('Line', parts.map(([k, m]) => [`${Math.round(m)}`, m, col[k]])) : '',
-      bike !== undefined ? bar('Bike', [[`${Math.round(bike)}`, bike, '#bfe6c9']]) : ''].join('');
-    const drove = cnt('near') + cnt('far');
-    let worst = '';
-    if (drove && tr !== undefined && (bike === undefined || tr <= bike)) {
-      const t = Object.fromEntries(parts) as unknown as TransitParts, k = worstPart(t);
-      const fix: Record<keyof TransitParts, string> = { home: 'A stop nearer this home', toStop: 'A stop nearer their work', wait: 'More vehicles on the line', ride: 'A faster line' };
-      worst = `<div class="mt-loss">Biggest loss: the ${Math.round(t[k])} min ${name[k]}.${cnt('near') ? ` ${fix[k]} would win the ${cnt('near')} who nearly switched.` : ''}</div>`;
-    } else if (drove && tr === undefined && bike === undefined) worst = '<div class="mt-loss">No line or bike reaches this home.</div>';
-    const kind = b.kind === 'apartment' ? 'Apartments' : b.kind === 'house' ? 'House' : 'Home';
-    this.tip(cx, cy, `<div class="mtip"><b>${kind} · ${ps.length} car ${ps.length === 1 ? 'owner' : 'owners'}</b>
-      <div class="mt-c">${MOODS.filter((m) => cnt(m)).map((m) => `<span style="color:${MOOD_COL[m]}">${cnt(m)} ${{ switched: 'left the car', near: 'nearly did', far: 'won’t yet', none: 'no other way' }[m]}</span>`).join(' · ')}</div>
-      ${rows}${tr !== undefined ? `<div class="mt-key">${parts.map(([k]) => `<span><i style="background:${col[k]}"></i>${name[k]}</span>`).join('')}</div>` : ''}${worst}</div>`);
+    const keys: (keyof TransitParts)[] = ['toStop', 'wait', 'ride', 'home'];
+    const t = Object.fromEntries(keys.map((k) => [k, av((p) => p.seen!.transitParts?.[k]) ?? 0])) as unknown as TransitParts;
+    const icon: Record<keyof TransitParts, string> = { toStop: 'person', wait: 'clock', ride: this.lineIcon(), home: 'person' };
+    const top = Math.max(car ?? 0, tr ?? 0, bike ?? 0), px = (m: number) => Math.max(34, (m / top) * 280);
+    const seg = (ic: string, m: number, bg: string, hot = false) => `<i class="${hot ? 'hot' : ''}" style="width:${px(m)}px;background:${bg}">${pixImg(ic, '#24324a', 2)}${Math.round(m)}</i>`;
+    const worst = worstPart(t);
+    const rows = [
+      car !== undefined ? `<div class="mt-row">${pixImg('car', '#fff', 3)}<div>${seg('clock', car, '#e9dcc6')}</div></div>` : '',
+      tr !== undefined ? `<div class="mt-row">${pixImg(this.lineIcon(), '#fff', 3)}<div>${keys.filter((k) => t[k] >= 0.5).map((k) => seg(icon[k], t[k], k === worst ? '#f6b93b' : '#cfd8e6', k === worst)).join('')}</div></div>` : '',
+      bike !== undefined ? `<div class="mt-row">${pixImg('bike', '#fff', 3)}<div>${seg('clock', bike, '#bfe6c9')}</div></div>` : '',
+    ].join('');
+    this.tip(cx, cy, `<div class="mtip">${rows || pixImg('cross', '#fff', 3)}</div>`);
   }
 
   pauseMenu() {

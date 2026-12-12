@@ -107,7 +107,7 @@ export interface Person {
   lost: Map<number, number>;
   /** The trip times this person compared when choosing how to get home. */
   /** Minutes each way home looked like when leaving work; carFelt is what the driver weighed (parking and cost add a fifth). */
-  seen?: { walk?: number; car?: number; carFelt?: number; transit?: number; transitParts?: TransitParts; bike?: number };
+  seen?: { walk?: number; car?: number; carFelt?: number; transit?: number; transitParts?: TransitParts; via?: { board: number; alight: number }; bike?: number };
 }
 
 export interface LostCause {
@@ -189,7 +189,7 @@ export class Sim {
   walkF = 1;
   weather: Weather = 'clear';
   private rnd: () => number;
-  private transitCache = new Map<string, { legs: Leg[]; t: number; parts: TransitParts } | null>();
+  private transitCache = new Map<string, { legs: Leg[]; t: number; parts: TransitParts; via: { board: number; alight: number } } | null>();
   events: string[] = [];
 
   constructor(public world: World, public plan: Plan, public cfg: SimConfig) {
@@ -289,7 +289,7 @@ export class Sim {
     }
     // transit
     const tr = this.transitPlan(p, from, isOffice);
-    if (seen && tr) { seen.transit = tr.t; seen.transitParts = tr.parts; }
+    if (seen && tr) { seen.transit = tr.t; seen.transitParts = tr.parts; seen.via = tr.via; }
     if (tr && (!best || tr.t < best.cost)) best = { legs: tr.legs, mode: 'transit', cost: tr.t };
     const bk = this.bikePlan(p, from, isOffice);
     if (seen && bk) seen.bike = bk.t;
@@ -393,7 +393,7 @@ export class Sim {
       const t = d + toHome.get(s.id)!;
       if (t < bestT) { bestT = t; bestS = s.id; }
     }
-    let res: { legs: Leg[]; t: number; parts: TransitParts } | null = null;
+    let res: { legs: Leg[]; t: number; parts: TransitParts; via: { board: number; alight: number } } | null = null;
     if (bestS >= 0 && isFinite(bestT)) {
       const legs: Leg[] = [{ k: 'walk', to: p.home.door, key: homeKey }];
       const parts: TransitParts = { toStop: 0, wait: 0, ride: 0, home: toHome.get(bestS)! };
@@ -421,7 +421,7 @@ export class Sim {
         cur = pl.from;
       }
       legs.reverse();
-      res = { legs, t: bestT, parts };
+      res = { legs, t: bestT, parts, via: { board: cur, alight: bestS } };
     }
     if (ck) this.transitCache.set(ck, res);
     return res;

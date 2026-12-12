@@ -3,7 +3,7 @@ import { Plan } from '../src/sim/plan';
 import { Sim } from '../src/sim/sim';
 import { LEVELS } from '../src/game/levels';
 import { makeWorld, applySteps, simConfig, SolStep } from '../src/game/level';
-import { heatFacts, homeMoods, moodOf } from '../src/game/analysis';
+import { nearGlows, homeMoods, moodOf } from '../src/game/analysis';
 
 const L45 = LEVELS.find((l) => l.id === 45)!;
 function run(steps: SolStep[]) {
@@ -30,9 +30,9 @@ describe('who could be won over', () => {
       const t = p.seen!.transitParts!;
       expect(t.toStop + t.wait + t.ride + t.home).toBeCloseTo(p.seen!.transit!, 3);
     }
-    const top = heatFacts(s, 'people')[0];
-    expect(top.title).toMatch(/^Stop far from home/);
-    expect(top.fix).toMatch(/nearer their homes/);
+    const glows = nearGlows(s);
+    expect(glows.every((g) => g.kind === 'home')).toBe(true);
+    expect(glows.reduce((a, g) => a + g.n, 0)).toBe(near.length);
   });
 
   it('marks every car owner as having no other way when nothing is built', () => {

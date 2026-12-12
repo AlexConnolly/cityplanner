@@ -4,7 +4,7 @@ import { fmtTime, fmtCo2 } from '../util';
 import { OFFSET_KG, planOffset } from '../sim/build';
 
 export type HeatLayer = 'traffic' | 'choices' | 'carbon' | 'people';
-export interface Fact { at: Pt; title: string; line: string; tone: 'red' | 'amber' | 'blue' | 'ink' | 'co2'; score: number; fix?: string; }
+export interface Fact { at: Pt; title: string; line: string; tone: 'red' | 'amber' | 'blue' | 'ink' | 'co2'; score: number; }
 
 /** A driver "nearly switched" when their best other way home felt at most this many minutes slower. */
 export const NEAR_MIN = 5;
@@ -29,6 +29,23 @@ export function homeMoods(sim: Sim): Map<Building, Person[]> {
   return out;
 }
 
+export interface Glow { kind: keyof TransitParts; a: Pt; b: Pt; n: number }
+
+/** Where drivers who nearly took a line lost the most time on it: one mark per stretch, with how many lost it there. */
+export function nearGlows(sim: Sim): Glow[] {
+  const out = new Map<string, Glow>();
+  for (const p of [...homeMoods(sim).values()].flat()) {
+    const s = p.seen!, t = s.transitParts, v = s.via;
+    if (moodOf(p) !== 'near' || !t || !v || (s.bike ?? Infinity) < s.transit!) continue;
+    const kind = worstPart(t), board = sim.plan.stops.get(v.board)!, alight = sim.plan.stops.get(v.alight)!;
+    const [a, b] = kind === 'home' ? [alight, p.home.door] : kind === 'toStop' ? [p.office.door, board] : kind === 'wait' ? [board, board] : [board, alight];
+    const key = `${kind}:${a.x},${a.y}:${b.x},${b.y}`;
+    if (!out.has(key)) out.set(key, { kind, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, n: 0 });
+    out.get(key)!.n++;
+  }
+  return [...out.values()].sort((x, y) => y.n - x.n);
+}
+
 /** The slowest part of a train or bus trip, as the traveller weighed it. */
 export function worstPart(t: TransitParts): keyof TransitParts {
   return (Object.keys(t) as (keyof TransitParts)[]).reduce((a, b) => (t[b] > t[a] ? b : a));
@@ -42,7 +59,7 @@ const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.len
 
 /** The top three facts for a layer, worst first. Numbers, places and times only: never what to build. Facts near `causes` (what made people late) come first. */
 export function heatFacts(sim: Sim, layer: HeatLayer, causes: Pt[] = []): Fact[] {
-  const f = layer === 'traffic' ? traffic(sim) : layer === 'choices' ? choices(sim) : layer === 'people' ? people(sim) : carbon(sim);
+  const f = layer === 'traffic' ? traffic(sim) : layer === 'choices' ? choices(sim) : layer === 'people' ? [] : carbon(sim);
   const near = (x: Fact) => causes.some((c) => Math.hypot(c.x - x.at.x, c.y - x.at.y) < 2.5);
   return f.sort((a, b) => Number(near(b)) - Number(near(a)) || b.score - a.score).slice(0, 3);
 }
@@ -120,37 +137,6 @@ function choices(sim: Sim): Fact[] {
   }
   if (noLine.length >= 3) out.push({ at: centre(noLine), title: `${plural(noLine.length, 'person', 'people')} had no line`, line: `No stop within reach. They walked ${min1(avg(noLine.map((p) => p.seen!.walk ?? 0)))} on average.`, tone: 'ink', score: noLine.length * 1.5 });
   return out;
-}
-
-/** What held back the drivers who nearly left the car, grouped by the part of the trip that cost most. */
-function people(sim: Sim): Fact[] {
-  const near = [...homeMoods(sim).values()].flat().filter((p) => moodOf(p) === 'near');
-  const out: Fact[] = [];
-  const say: Record<keyof TransitParts | 'bike', [string, (ps: Person[]) => string, string]> = {
-    home: ['Stop far from home', (ps) => `They walk ${span(ps, (t) => t.home)} home from the stop.`, 'A stop nearer their homes would win them.'],
-    toStop: ['Stop far from work', (ps) => `They walk ${span(ps, (t) => t.toStop)} to their first stop.`, 'A stop nearer the office would win them.'],
-    wait: ['Long wait', (ps) => `They wait ${min1(avg(ps.map((p) => p.seen!.transitParts!.wait)))} on average.`, 'More vehicles on the line cut the wait.'],
-    ride: ['Slow ride', (ps) => `The ride takes ${min1(avg(ps.map((p) => p.seen!.transitParts!.ride)))} on average.`, 'A faster or more direct line would win them.'],
-    bike: ['Long bike trip', (ps) => `Bike ${min1(avg(ps.map((p) => p.seen!.bike!)))} vs car ${min1(avg(ps.map((p) => p.seen!.carFelt!)))}.`, 'A shorter or more direct cycleway would win them.'],
-  };
-  const groups = new Map<keyof typeof say, Person[]>();
-  for (const p of near) {
-    const t = p.seen!.transitParts, k = t && (p.seen!.transit ?? Infinity) <= (p.seen!.bike ?? Infinity) ? worstPart(t) : 'bike';
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k)!.push(p);
-  }
-  for (const [k, ps] of groups) {
-    const [title, line, fix] = say[k];
-    out.push({ at: centre(ps), title: `${title} · ${ps.length} nearly switched`, line: line(ps), fix, tone: 'amber', score: ps.length });
-  }
-  const none = [...homeMoods(sim).values()].flat().filter((p) => moodOf(p) === 'none');
-  if (none.length) out.push({ at: centre(none), title: `No other way · ${plural(none.length, 'driver')}`, line: 'No line or bike reached them.', fix: 'Any line near their homes gives them a choice.', tone: 'red', score: none.length * 0.8 });
-  return out;
-}
-
-function span(ps: Person[], f: (t: TransitParts) => number) {
-  const v = ps.map((p) => f(p.seen!.transitParts!)), a = Math.round(Math.min(...v)), b = Math.round(Math.max(...v));
-  return a === b ? `${a} min` : `${a}–${b} min`;
 }
 
 function carbon(sim: Sim): Fact[] {

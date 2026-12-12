@@ -290,23 +290,17 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .hfact .n { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-weight: 900; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 .hfact .tx { display: flex; flex-direction: column; font-size: 14px; }
 .hfact .tx span { color: var(--ink-soft); font-weight: 700; font-size: 13px; }
-.hfact .tx .fix { color: #b9800f; font-weight: 900; }
-.mbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 6px 0; }
-.mkey { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 800; }
-.mkey i, .mt-key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-.mkey em { font-style: normal; color: var(--ink-soft); font-weight: 700; }
-.mcap { margin-top: 8px; background: var(--ink); color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 800; }
-.mcap b { display: block; color: #f6b93b; font-weight: 900; }
-.mhead { margin-top: 10px; font-size: 11px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-soft); }
-#tip .mtip { white-space: normal; width: 360px; display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; font-size: 13px; }
-#tip .mtip > b { font-size: 15px; }
+#heatui .heat-badge { position: fixed; left: 18px; top: 18px; z-index: 5; padding: 10px 18px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.heat-badge b { font-family: 'Jersey 15', monospace; font-weight: 400; font-size: 64px; line-height: 1; }
+.heat-badge span { display: flex; align-items: center; gap: 6px; }
+.heat-badge span i { font-style: normal; font-weight: 900; font-size: 22px; color: var(--ink-soft); }
+.heat-badge em { font-style: normal; font-weight: 800; font-size: 13px; color: var(--ink-soft); }
+#tip .mtip { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }
 .mt-row { display: flex; align-items: center; gap: 8px; }
-.mt-row > span { width: 34px; color: #c9d3e3; }
-.mt-row > div { display: flex; border-radius: 6px; overflow: hidden; }
-.mt-row i { font-style: normal; height: 22px; display: flex; align-items: center; justify-content: center; color: #24324a; font-size: 11px; font-weight: 900; }
-.mt-key { display: flex; gap: 10px; font-size: 11px; color: #c9d3e3; padding-left: 42px; }
-.mt-key i { border-radius: 2px; width: 9px; height: 9px; margin-right: 4px; }
-.mt-loss { background: #f6b93b; color: #24324a; border-radius: 8px; padding: 5px 8px; font-weight: 900; }
+.mt-row > img { width: 27px; }
+.mt-row > div { display: flex; gap: 2px; }
+.mt-row i { font-style: normal; height: 24px; border-radius: 5px; display: flex; align-items: center; justify-content: center; gap: 4px; color: #24324a; font-size: 12px; font-weight: 900; }
+.mt-row i.hot { box-shadow: 0 0 10px #f6b93b; }
 .hnone { font-size: 14px; color: var(--ink-soft); }
 .hlegend { display: flex; align-items: center; gap: 5px; margin-top: 12px; font-weight: 800; font-size: 12px; color: var(--ink-soft); flex-wrap: wrap; }
 .hlegend i, .heat-live .sw i { display: inline-block; width: 18px; height: 8px; border-radius: 2px; }

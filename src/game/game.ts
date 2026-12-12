@@ -12,7 +12,7 @@ import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, NUMBERED
 export type { RunResult };
 import { sfx } from '../audio';
 import { clamp, fmtTime } from '../util';
-import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, Mood } from './analysis';
+import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, Mood, nearGlows } from './analysis';
 
 export type Phase = 'build' | 'run' | 'done';
 
@@ -93,7 +93,7 @@ export class Game {
     if (this.heat !== 'people' || !this.sim) return null;
     for (const [b, ps] of homeMoods(this.sim)) {
       const [x, y] = this.r.worldToScreen(b.x + b.w / 2, b.y + b.d / 2);
-      if (Math.hypot(x - cssX, y - MOOD_LIFT - cssY) < 15) return { b, ps, x, y: y - MOOD_LIFT };
+      if (Math.abs(x - cssX) < 16 && Math.abs(y - MOOD_LIFT - cssY) < 16) return { b, ps, x, y: y - MOOD_LIFT };
     }
     return null;
   }
@@ -823,7 +823,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.dockLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); this.moodPies(sc, toPx); this.heatPins(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.dockLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); this.moodMarks(sc, toPx); this.heatPins(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -1290,23 +1290,47 @@ export class Game {
     g.globalAlpha = 1;
   }
 
-  /** One pie per home on the People heatmap: how its car owners chose, at a fixed screen size. */
-  private moodPies(g: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
+  /** People heatmap: amber glows where drivers who nearly took a line lost the most time, and over each home a 2×2 of icons for how its car owners went. */
+  private moodMarks(g: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
     if (this.heat !== 'people' || !this.sim) return;
-    const dpr = this.r.dpr, R = 11 * dpr;
-    for (const [b, ps] of homeMoods(this.sim)) {
+    const sim = this.sim, dpr = this.r.dpr;
+    g.save();
+    g.lineCap = 'round';
+    g.shadowColor = '#f6b93b';
+    for (const gl of nearGlows(sim)) {
+      const [ax, ay] = toPx(gl.a.x, gl.a.y), [bx, by] = toPx(gl.b.x, gl.b.y), w = (2 + 1.6 * Math.sqrt(gl.n)) * dpr;
+      g.shadowBlur = 12 * dpr;
+      g.strokeStyle = '#f6b93b';
+      g.lineWidth = w;
+      g.setLineDash(gl.kind === 'home' || gl.kind === 'toStop' ? [w, w * 1.6] : []);
+      g.beginPath();
+      if (gl.kind === 'wait') g.arc(ax, ay, (9 + 3 * Math.sqrt(gl.n)) * dpr, 0, Math.PI * 2);
+      else { g.moveTo(ax, ay); g.lineTo(bx, by); }
+      g.stroke();
+    }
+    g.restore();
+    const lineIcon = sim.runs.some((r) => r.mode === 'train' || r.mode === 'intercity') ? STOP_ICON.station : STOP_ICON.bus;
+    const T = 12 * dpr, u = Math.max(1, Math.round(dpr));
+    for (const [b, ps] of homeMoods(sim)) {
       const [cx, cy0] = toPx(b.x + b.w / 2, b.y + b.d / 2), cy = cy0 - MOOD_LIFT * dpr;
+      // four tiles shared out by share of owners, largest remainder first
+      const n = MOODS.map((m) => ps.filter((p) => moodOf(p) === m).length), q = n.map((k) => (k / ps.length) * 4), slots = q.map(Math.floor);
+      while (slots.reduce((a, c) => a + c, 0) < 4) { const k = q.map((v, i) => v - slots[i]).reduce((bi, v, i, arr) => (v > arr[bi] ? i : bi), 0); slots[k]++; q[k] = slots[k]; }
+      const tiles = MOODS.flatMap((m, i) => Array(slots[i]).fill(m) as Mood[]);
+      const mode = ps.filter((p) => p.mode !== 'car').reduce((acc, p) => ((acc[p.mode!] = (acc[p.mode!] ?? 0) + 1), acc), {} as Record<string, number>);
+      const top = Object.keys(mode).sort((a, c) => mode[c] - mode[a])[0];
+      const x0 = cx - T - 3 * dpr, y0 = cy - T - 3 * dpr;
       g.fillStyle = '#fdf7ec';
-      g.beginPath(); g.arc(cx, cy, R + 3 * dpr, 0, Math.PI * 2); g.fill();
-      let a = -Math.PI / 2;
-      for (const m of MOODS) {
-        const n = ps.filter((p) => moodOf(p) === m).length;
-        if (!n) continue;
-        const da = (n / ps.length) * Math.PI * 2;
+      g.beginPath(); g.roundRect(x0, y0, 2 * T + 6 * dpr, 2 * T + 6 * dpr, 5 * dpr); g.fill();
+      tiles.forEach((m, k) => {
+        const tx = x0 + 2 * dpr + (k % 2) * (T + 2 * dpr), ty = y0 + 2 * dpr + Math.floor(k / 2) * (T + 2 * dpr);
         g.fillStyle = MOOD_COL[m];
-        g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, a, a + da); g.closePath(); g.fill();
-        a += da;
-      }
+        g.beginPath(); g.roundRect(tx, ty, T, T, 3 * dpr); g.fill();
+        const icon = m !== 'switched' ? MOOD_ICON.car : top === 'bike' ? MOOD_ICON.bike : top === 'walk' ? MOOD_ICON.person : lineIcon;
+        const ix = Math.round(tx + (T - icon[0].length * u) / 2), iy = Math.round(ty + (T - icon.length * u) / 2);
+        g.fillStyle = '#fff';
+        icon.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') g.fillRect(ix + i * u, iy + j * u, u, u); }));
+      });
     }
   }
 
@@ -1487,6 +1511,11 @@ const STOP_ICON: Record<StopKind, string[]> = {
   dock: ['.....#...', '..####...', '.##.#.##.', '#..#.#..#', '.##...##.'],
   solar: [],
   wind: [],
+};
+const MOOD_ICON = {
+  car: ['..####..', '.#....#.', '########', '########', '.##..##.'],
+  bike: ['....##..', '.....#..', '.##.###.', '#..##..#', '#..#...#', '.##...##'],
+  person: ['.##.', '.##.', '####', '####', '.##.', '.#.#', '.#.#'],
 };
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };
