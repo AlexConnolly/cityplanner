@@ -31,7 +31,7 @@ describe('UI text contrast (WCAG AA)', () => {
   const cases: [string, string, string, number][] = [
     ['primary button', prop('.btn.primary', 'color'), prop('.btn.primary', 'background'), 4.5],
     ['bad button', prop('.btn.bad', 'color'), prop('.btn.bad', 'background'), 4.5],
-    ['NEW tag', prop('.rules li .tag', 'color'), prop('.rules li .tag', 'background'), 4.5],
+    ['NEW tag', prop('.bnew .tag', 'color'), prop('.bnew .tag', 'background'), 4.5],
     ['level badge', prop('.lvl .thumb .badge', 'color'), prop('.lvl .thumb .badge', 'background'), 4.5],
     ['invalid tooltip', prop('#tip', 'color'), prop('#tip.bad', 'background'), 4.5],
     ['modal kicker', prop('.modal .kicker', 'color'), vars.paper, 4.5],

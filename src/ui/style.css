@@ -194,12 +194,19 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .modal .kicker { font-family: 'Nunito'; font-weight: 900; font-size: 13px; color: var(--accent-ink); letter-spacing: 0.1em; text-transform: uppercase; }
 .modal p { font-size: 16px; line-height: 1.45; margin: 10px 0; color: #3a475e; font-weight: 600; }
 .modal .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
-.rules { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
-.rules li { display: flex; gap: 12px; align-items: center; padding: 9px 12px; border-radius: 10px; background: var(--paper-2); font-weight: 700; font-size: 15px; }
-.rules li img { height: 22px; width: auto; flex: none; }
-.rules li .ico { width: 30px; display: flex; justify-content: center; flex: none; }
-.rules li.new { background: #fff1dc; outline: 2px dashed var(--accent); }
-.rules li .tag { margin-left: auto; font-family: 'Nunito'; font-weight: 900; font-size: 11px; letter-spacing: 0.06em; background: var(--accent); color: var(--ink); padding: 2px 8px; border-radius: 8px; }
+.btiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 14px; }
+.bt { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px 8px; border-radius: 12px; background: var(--paper-2); cursor: help; }
+.bt img { height: 22px; width: auto; }
+.bt b { font-size: 19px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
+.bt em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--ink-soft); text-align: center; }
+.bt.lim { outline: 2px solid var(--gold); background: #fff7e6; }
+.bnews { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bnew { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: #fff1dc; outline: 2px dashed var(--accent); font-size: 15px; cursor: help; }
+.bnew .tag { font-weight: 900; font-size: 11px; letter-spacing: 0.06em; background: var(--accent); color: var(--ink); padding: 2px 8px; border-radius: 8px; }
+.btiles + .fc-strip { margin-top: 10px; cursor: help; }
+.hint-btn { margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 0; background: var(--paper-2); font: inherit; font-weight: 800; font-size: 13px; color: var(--ink); cursor: pointer; }
+.hint-text { font-size: 14px; margin: 8px 0 0; }
+#tip .btip { white-space: normal; max-width: 320px; }
 .tools-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tools-row .t { display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; border-radius: 10px; background: #fff; box-shadow: 0 2px 0 var(--line); font-weight: 800; font-size: 13px; }
 .tools-row .t img { height: 26px; image-rendering: pixelated; }
@@ -305,7 +312,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .heat-btn { font-size: 14px; padding: 4px 10px; margin-left: 4px; }
 .clock .wx { display: flex; align-items: center; gap: 3px; margin: 0 auto 0 10px; font-weight: 800; color: var(--ink-soft); font-size: 13px; }
 .bar .wet { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(59,130,246,0.55) 0 3px, transparent 3px 6px); border-radius: 3px; }
-.forecast { flex-direction: column; align-items: stretch !important; gap: 6px; }
 .fc-strip { display: flex; justify-content: space-between; }
 .fc-strip > div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 800; color: var(--ink-soft); }
 .incent { padding: 12px; display: flex; flex-direction: column; gap: 8px; }

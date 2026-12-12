@@ -560,46 +560,61 @@ export class App {
 
   // ------------------------------------------------------------------ modals
 
+  /** The level briefing: every rule and limit as an icon tile (value + a word or two), the full sentence on hover. */
   briefing(def: LevelDef) {
     const g = this.game!;
-    const rules: string[] = [];
-    const ic = (name: string, col = '#24324a') => `<span class="ico">${pixImg(name, col, 3)}</span>`;
-    rules.push(`<li>${ic('person')} ${this.workerCount(def)} workers leave work from 5:00 PM</li>`);
+    const tiles: string[] = [];
+    const n = (v: number) => v.toLocaleString('en-US');
+    const tile = (icon: string, col: string, value: string, cap: string, tip: string, cls = '') => tiles.push(`<div class="bt ${cls}" data-tip="${tip.replace(/"/g, '&quot;')}">${pixImg(icon, col, 3)}<b>${value}</b><em>${cap}</em></div>`);
+    tile('person', '#24324a', n(this.workerCount(def)), 'home by 6:30', `${this.workerCount(def)} workers leave work from 5:00 PM and must be home by 6:30 PM.`);
     const split = g.commuteSplit();
-    if (split.drive) rules.push(`<li>${ic('car', '#d36d1c')} <span><b>${split.drive} drive.</b> ${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road on any side.' : ''}</span></li>`);
-    if (split.walk) rules.push(`<li>${ic('person', '#1f7a5c')} <span><b>${split.walk} walk or ride.</b> On foot, or by bus, train or boat when it is quicker.</span></li>`);
-    if (def.bikeShare) rules.push(`<li>${ic('bike', '#26a37a')} <span><b>${Math.round(def.bikeShare * 100)}% own a bike.</b> They ride when a cycleway makes it quicker, but never set out in rain or snow.</span></li>`);
-    if (def.tools.includes('dock')) rules.push(`<li>${ic('bike', '#26a37a')} <span><b>Bike docks:</b> ${Math.round((def.rentShare ?? 0.4) * 100)}% of the rest hire a bike when a dock near work has one left. Each dock starts with ${DOCK_BIKES}.</span></li>`);
-    if (def.incentives) rules.push(`<li>${ic('coin', '#26a37a')} <span><b>City incentive allowed:</b> cheap bike hire, ${fmtMoney(HIRE_COST)} from the budget. Twice as many people hire a bike, and the ride feels cheaper.</span></li>`);
-    rules.push(`<li>${ic('coin', '#d89a1c')} Budget ${fmtMoney(def.budget)} · 3 stars at ${fmtMoney(def.star3)} or less</li>`);
-    if (def.maxTrees !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Protect nature: cut at most ${def.maxTrees} forest trees</li>`);
-    if (def.maxCo2 !== undefined) rules.push(`<li>${ic('leaf', '#26a37a')} Eco target: emissions at most ${fmtCo2(def.maxCo2)}. Cars and buses emit; trains, boats and bikes do not.</li>`);
-    if (def.tools.includes('solar') || def.tools.includes('wind')) rules.push(`<li>${ic('leaf', '#26a37a')} <span><b>Offsets:</b> a solar farm cancels 600 kg for ${fmtMoney(STOP_COST.solar)}, a wind turbine 1,200 kg for ${fmtMoney(STOP_COST.wind)}. Turbines stand only on windy ground. Offsets do nothing for traffic.</span></li>`);
-    if (def.forecast) rules.push(`<li class="forecast"><div class="fc-strip">${[0, 15, 30, 45, 60, 90].map((m) => `<div>${wxIcon(weatherAt(def.forecast!, m), 3)}<span>${fmtTime(m)}</span></div>`).join('')}</div><span>${def.forecast.slice(1).map(([at, w]) => `<b>${WX_NAME[w]} from ${fmtTime(at)} PM.</b> ${WX_EFFECT[w]}`).join(' ')}</span></li>`);
-    else if (def.weather && def.weather !== 'clear') rules.push(`<li>${ic('warn', '#d36d1c')} ${def.weather === 'rain' ? 'Rain: cars and walkers are slower' : def.weather === 'snow' ? 'Snow: everything is much slower' : 'Fog'}</li>`);
+    if (split.drive) tile('car', '#d36d1c', n(split.drive), def.carChoice ? 'drive · can switch' : 'always drive', `${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road on any side.' : ''}`);
+    if (split.walk) tile('person', '#1f7a5c', n(split.walk), 'walk or ride', 'On foot, or by bus, train or boat when it is quicker.');
+    if (def.bikeShare) tile('bike', '#26a37a', `${Math.round(def.bikeShare * 100)}%`, 'own a bike', 'They ride when a cycleway makes it quicker, but never set out in rain or snow.');
+    if (def.tools.includes('dock')) tile('bike', '#26a37a', `${Math.round((def.rentShare ?? 0.4) * 100)}%`, 'hire a bike', `Of the rest, this many hire a bike when a dock near work has one left. Each dock starts with ${DOCK_BIKES}.`);
+    if (def.incentives) tile('coin', '#26a37a', fmtMoney(HIRE_COST), 'cheap hire', 'City incentive: twice as many people hire a bike, and the ride feels cheaper. Paid from the budget.');
+    tile('coin', '#d89a1c', fmtMoney(def.budget), 'budget', `You can spend up to ${fmtMoney(def.budget)}.`);
+    tile('star', '#f2b01e', fmtMoney(def.star3), '3 stars', `3 stars at ${fmtMoney(def.star3)} or less, 2 stars at ${fmtMoney(def.star2)} or less.`);
+    if (def.maxTrees !== undefined) tile('leaf', '#26a37a', `≤ ${def.maxTrees}`, 'trees cut', `Protect nature: cut at most ${def.maxTrees} forest trees.`, 'lim');
+    if (def.maxCo2 !== undefined) tile('cloud', '#7a5aa6', `≤ ${n(def.maxCo2)}`, 'kg CO₂', 'Cars and buses emit; trains, boats and bikes do not.', 'lim');
+    if (def.tools.includes('solar')) tile('leaf', '#26a37a', '−600', 'kg per solar', `A solar farm cancels 600 kg for ${fmtMoney(STOP_COST.solar)}. Offsets do nothing for traffic.`);
+    if (def.tools.includes('wind')) tile('leaf', '#26a37a', '−1,200', 'kg per turbine', `A wind turbine cancels 1,200 kg for ${fmtMoney(STOP_COST.wind)}. Turbines stand only on windy ground.`);
+    if (!def.forecast && def.weather && def.weather !== 'clear') tile(def.weather === 'fog' ? 'cloud' : def.weather, WX_COL[def.weather], WX_NAME[def.weather], 'all evening', WX_EFFECT[def.weather]);
+    const zone: Record<string, [string, string, string]> = { noCars: ['car', '#3b82f6', 'No cars'], noRaised: ['warn', '#7c4dff', 'No raised'], nature: ['leaf', '#14aa96', 'Protected'], noBuild: ['cross', '#e0534a', 'No building'] };
+    const zoneTip: Record<string, string> = { noCars: 'No cars in the blue zone (buses allowed).', noRaised: 'No raised structures in the purple zone.', nature: 'Protected nature in the teal zone: cross it raised.', noBuild: 'Nothing can be built in the red zone.' };
     for (const z of def.zones ?? []) {
-      if (z.rule === 'closure') rules.push(`<li>${ic('warn', '#d36d1c')} Roads in the orange area close ${(z.to ?? 999) < 90 ? `from ${fmtTime(z.from ?? 0)} to ${fmtTime(z.to!)} PM` : `at ${fmtTime(z.from ?? 0)} PM and stay closed`}</li>`);
-      if (z.rule === 'noCars') rules.push(`<li>${ic('car', '#3b82f6')} No cars in the blue zone (buses allowed)</li>`);
-      if (z.rule === 'noRaised') rules.push(`<li>${ic('warn', '#7c4dff')} No raised structures in the purple zone</li>`);
-      if (z.rule === 'nature') rules.push(`<li>${ic('leaf', '#14aa96')} Protected nature in the teal zone: cross it raised</li>`);
-      if (z.rule === 'noBuild') rules.push(`<li>${ic('cross', '#e0534a')} Nothing can be built in the red zone</li>`);
+      if (z.rule === 'closure') tile('warn', '#d36d1c', fmtTime(z.from ?? 0), (z.to ?? 999) < 90 ? `closed to ${fmtTime(z.to!)}` : 'roads close', 'Roads in the orange area close at this time.', 'lim');
+      else tile(...zone[z.rule], 'zone', zoneTip[z.rule], 'lim');
     }
-    if (def.fans) rules.push(`<li>${ic('star', '#8a4fd1')} <span><b>${def.fans} fans</b> leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}. The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)} PM.</span></li>`);
-    for (const e of def.events ?? []) rules.push(`<li>${ic('person', '#d36d1c')} ${e.workers} more people leave at ${fmtTime(e.at)} PM</li>`);
-    if (def.limits?.stops !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.stops} stop${def.limits.stops === 1 ? '' : 's'}</li>`);
-    if (def.limits?.lines !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${def.limits.lines} transit line${def.limits.lines === 1 ? '' : 's'}</li>`);
-    if (def.limits?.vehicles !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} ${def.limits.vehicles === 1 ? 'Only 1 vehicle' : `At most ${def.limits.vehicles} vehicles`}</li>`);
-    for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${v} tiles of ${k}</li>`);
-    for (const n of def.newThings ?? []) rules.push(`<li class="new">${ic('star', '#f28c38')} ${n}<span class="tag">NEW</span></li>`);
+    if (def.fans) tile('star', '#8a4fd1', n(def.fans), `fans by ${fmtTime(def.showTime ?? SHOW_TIME)}`, `They leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}.`);
+    for (const e of def.events ?? []) tile('person', '#d36d1c', `+${e.workers}`, `at ${fmtTime(e.at)}`, `${e.workers} more people leave at ${fmtTime(e.at)} PM.`);
+    if (def.limits?.stops !== undefined) tile('warn', '#d89a1c', `≤ ${def.limits.stops}`, 'stops', 'The most stops you can place.', 'lim');
+    if (def.limits?.lines !== undefined) tile('warn', '#d89a1c', `≤ ${def.limits.lines}`, 'lines', 'The most transit lines you can run.', 'lim');
+    if (def.limits?.vehicles !== undefined) tile('warn', '#d89a1c', `≤ ${def.limits.vehicles}`, 'vehicles', 'The most vehicles across all lines.', 'lim');
+    for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) tile('warn', '#d89a1c', `≤ ${v}`, `${k} tiles`, `At most ${v} tiles of ${k}.`, 'lim');
+    const forecast = def.forecast ? `<div class="fc-strip" data-tip="${def.forecast.slice(1).map(([at, w]) => `${WX_NAME[w]} from ${fmtTime(at)} PM. ${WX_EFFECT[w]}`).join(' ')}">${[0, 15, 30, 45, 60, 90].map((m) => `<div>${wxIcon(weatherAt(def.forecast!, m), 3)}<span>${fmtTime(m)}</span></div>`).join('')}</div>` : '';
+    const news = (def.newThings ?? []).map((t) => `<div class="bnew" data-tip="${t.replace(/"/g, '&quot;')}">${pixImg('star', '#f28c38', 3)}<b>${t.split(':')[0]}</b><span class="tag">NEW</span></div>`).join('');
     const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => def.tools.includes(t) && t !== 'erase');
-    const feats = (def.features ?? []).map(() => 'Raised lines (Q)');
+    const feats = (def.features ?? []).map(() => 'Raised (Q)');
     const w = this.modal(`<div class="kicker">Level ${levelNum(def)} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
-      <ul class="rules">${rules.join('')}</ul>
+      ${news ? `<div class="bnews">${news}</div>` : ''}
+      <div class="btiles">${tiles.join('')}</div>${forecast}
       <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>
-      ${def.hints?.length ? `<p style="font-size:14px;margin-top:14px">${def.hints.map((h) => `• ${h}`).join('<br>')}</p>` : ''}
+      ${def.hints?.length ? `<button class="hint-btn" data-a="hint">${pixImg('info', '#24324a', 2)} Hint</button><p class="hint-text hidden"></p>` : ''}
       <div class="actions"><button class="btn" data-a="levels">Level select</button>${save.designs[def.id] && (save.designs[def.id].edges.length || save.designs[def.id].stops.length) ? '<button class="btn" data-a="reset">Start over</button>' : ''}<button class="btn primary" data-a="go">Let's build ${pixImg('play', '#24324a', 3)}</button></div>`);
+    w.querySelectorAll<HTMLElement>('[data-tip]').forEach((el) => {
+      el.addEventListener('mouseenter', () => { const r = el.getBoundingClientRect(); this.tip(r.left - 18, r.bottom - 6, `<div class="btip">${el.dataset.tip}</div>`); });
+      el.addEventListener('mouseleave', () => this.tip(0, 0, null));
+    });
+    let hint = 0;
+    w.querySelector('[data-a=hint]')?.addEventListener('click', () => {
+      const p = w.querySelector('.hint-text') as HTMLElement;
+      p.classList.remove('hidden');
+      p.innerHTML = def.hints!.slice(0, ++hint).join('<br>');
+      if (hint >= def.hints!.length) w.querySelector('[data-a=hint]')!.remove();
+    });
     this.bindButtons(w);
-    w.querySelector('[data-a=go]')!.addEventListener('click', () => this.closeModal(w));
+    w.querySelector('[data-a=go]')!.addEventListener('click', () => { this.tip(0, 0, null); this.closeModal(w); });
     w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
     w.querySelector('[data-a=reset]')?.addEventListener('click', () => {
       delete save.designs[def.id];
