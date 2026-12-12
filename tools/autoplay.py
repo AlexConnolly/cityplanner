@@ -4,7 +4,6 @@
 import sys, json, asyncio
 from playwright.async_api import async_playwright
 
-ORDER = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'solar', 'wind']
 import os
 DEBUG = os.environ.get("DEBUG") == "1"
 RETRY = os.environ.get("RETRY") == "1"
@@ -24,7 +23,8 @@ async def play(b, lvl):
     await pg.screenshot(path=f"shots/auto-{lvl}-brief.png")
     await pg.click(".modal .btn.primary"); await pg.wait_for_timeout(500)
     d = await pg.evaluate("({sol: app.game.def.solution, traps: app.game.def.traps || [], tools: app.game.def.tools})")
-    avail = [t for t in ORDER if t in d["tools"]]
+    order = await pg.evaluate("(async () => (await import('/src/game/level.ts')).NUMBERED_TOOLS)()")
+    avail = [t for t in order if t in d["tools"]]
 
     async def at(wx, wy):
         x, y = await pg.evaluate(f"app.r.worldToScreen({wx},{wy})")
@@ -73,8 +73,6 @@ async def play(b, lvl):
                 await pg.keyboard.press("Enter"); await pg.wait_for_timeout(150)
                 lid = await pg.evaluate("app.game.plan.lines.size ? Math.max(...app.game.plan.lines.keys()) : null")
                 if lid is None: continue
-                if st["line"] == "intercity":
-                    await pg.click(f"[data-ic='{lid}']"); await pg.wait_for_timeout(150)
                 for _ in range(st["vehicles"] - 1):
                     await pg.click(f"[data-v='{lid}'][data-d='1']"); await pg.wait_for_timeout(60)
             if DEBUG: print("  step", json.dumps(st), "cost", await pg.evaluate("app.game.cost()"))

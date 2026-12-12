@@ -1,6 +1,6 @@
 import { Renderer } from '../render/renderer';
 import { Game, RunResult } from '../game/game';
-import { LevelDef, ToolId, applySteps, planFromJSON, VEHICLE_COST } from '../game/level';
+import { LevelDef, ToolId, applySteps, planFromJSON, VEHICLE_COST, TOOL_GROUPS } from '../game/level';
 import { LEVELS, CHAPTERS, levelById } from '../game/levels';
 import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
 import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
@@ -23,6 +23,7 @@ const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; des
   road: { name: 'Road', icon: 'road', key: '', desc: 'Two-lane street. Cars and buses. People can cross it.' },
   highway: { name: 'Highway', icon: 'highway', key: '', desc: 'Fast, two lanes each way. People cannot cross it.' },
   rail: { name: 'Rail', icon: 'rail', key: '', desc: 'Double track for trains. Must cross roads by bridge.' },
+  intercity: { name: 'Intercity', icon: 'ictrack', key: '', desc: 'Fast track. A train line that runs only on intercity track gets intercity trains: much faster, 260 seats. Joins normal rail.' },
   path: { name: 'Path', icon: 'path', key: '', desc: 'Footpath. People walk faster on it. Cheap and green.' },
   cycle: { name: 'Cycleway', icon: 'cycle', key: '', desc: 'Bike lane. Riders go 3× walking pace, but not in rain. People can walk on it too.' },
   solar: { name: 'Solar farm', icon: 'solar', key: '', desc: 'Offsets 600 kg of CO₂ per rush hour. Needs a clear 3×2 area.' },
@@ -35,7 +36,6 @@ const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; des
   line: { name: 'Lines', icon: 'line', key: 'L', desc: 'Click stops in order to make a line.<br>A bus, train, boat or plane then runs between them.<br>Add more vehicles in the Lines panel.' },
   erase: { name: 'Erase', icon: 'erase', key: 'X', desc: 'Drag to remove. Right-drag erases with any tool.' },
 };
-const TOOL_ORDER: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'solar', 'wind', 'line', 'erase'];
 
 export class App {
   canvas: HTMLCanvasElement;
@@ -416,19 +416,24 @@ export class App {
     const tb = this.ui.querySelector('#toolbar') as HTMLElement;
     if (!tb) return;
     if (g.phase !== 'build') { tb.innerHTML = ''; return; }
-    const tools = TOOL_ORDER.filter((t) => g.def.tools.includes(t));
+    const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => g.def.tools.includes(t));
     let num = 0;
-    const html = tools.map((t, i) => {
+    const button = (t: ToolId) => {
       const info = TOOL_INFO[t];
       const key = info.key || String(++num);
-      const sepBefore = i > 0 && ((['bus', 'station', 'pier', 'airport'].includes(t) && !['bus', 'station', 'pier', 'airport'].includes(tools[i - 1])) || t === 'line' || t === 'erase' && tools[i - 1] !== 'line');
       const price = STOP_COST[t as keyof typeof STOP_COST] ?? (BASE_COST as any)[t];
       const modes = t === 'line' ? LINE_MODES.filter(([stop]) => tools.includes(stop)).map(([, icon]) => pixImg(icon, '#5b6b84', 1)).join('') : '';
       const tipHtml = `<b>${info.name} <span style="opacity:.6">· ${key}</span></b><div class="sub">${info.desc}${price ? ` · ${fmtMoney(price)}${BASE_COST[t as keyof typeof BASE_COST] ? ' per tile' : ''}` : ''}</div>`;
-      return `${sepBefore ? '<div class="sep"></div>' : ''}<button class="tool ${g.tool === t ? 'active' : ''}" data-t="${t}" data-tip="${tipHtml.replace(/"/g, '&quot;')}"><span class="key">${key}</span><img src="${toolIcon(info.icon, 2)}"><span class="name">${info.name}</span>${modes ? `<span class="modes">${modes}</span>` : ''}</button>`;
+      return `<button class="tool ${g.tool === t ? 'active' : ''}" data-t="${t}" data-tip="${tipHtml.replace(/"/g, '&quot;')}"><span class="key">${key}</span><img src="${toolIcon(info.icon, 2)}"><span class="name">${info.name}</span>${modes ? `<span class="modes">${modes}</span>` : ''}</button>`;
+    };
+    const html = TOOL_GROUPS.map((gr) => {
+      const ts = gr.tools.filter((t) => tools.includes(t));
+      if (!ts.length) return '';
+      const label = gr.label === 'Walk & bike' && !ts.some((t) => t !== 'path') ? 'Walk' : gr.label;
+      return `<div class="panel tools tgroup"><span class="glabel" style="background:${gr.col}">${label}</span>${ts.map(button).join('')}</div>`;
     }).join('');
     const raised = g.def.features?.includes('raised');
-    tb.innerHTML = `${raised ? `<div class="panel level-toggle"><button class="${g.raised ? '' : 'on'}" data-l="0">Ground</button><button class="${g.raised ? 'on' : ''}" data-l="1">Raised</button><div class="hint">Q to switch</div></div>` : ''}<div class="panel tools">${html}</div>`;
+    tb.innerHTML = `${raised ? `<div class="panel level-toggle"><button class="${g.raised ? '' : 'on'}" data-l="0">Ground</button><button class="${g.raised ? 'on' : ''}" data-l="1">Raised</button><div class="hint">Q to switch</div></div>` : ''}${html}`;
     tb.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => g.setTool((b as HTMLElement).dataset.t as ToolId)));
     tb.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { if ((+(b as HTMLElement).dataset.l! === 1) !== g.raised) g.toggleRaised(); }));
     tb.querySelectorAll('button').forEach((b) => b.addEventListener('mouseenter', () => sfx('hover')));
@@ -485,7 +490,6 @@ export class App {
     if (!hasTransit || (!lines.length && g.phase !== 'build')) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const runs = g.runs;
-    const canIC = g.def.features?.includes('intercity');
     el.innerHTML = `<h4>Lines</h4><div class="lines-sub">${lines.length ? 'Vehicles run back and forth. More vehicles, shorter waits.' : ''}</div>` + (lines.length ? lines.map((l) => {
       const run = runs.find((r) => r.line.id === l.id);
       const bad = run && !run.ok;
@@ -496,13 +500,12 @@ export class App {
       const wait = run && run.ok && isFinite(run.headway) ? ` · one every ${Math.max(1, Math.round(run.headway))} min` : '';
       const edit = g.phase === 'build' && !l.locked;
       return `<div class="line-row ${bad ? 'bad' : ''} ${edit && l.vehicles === 1 && !bad ? 'one' : ''}" title="${bad ? 'Line ' + run!.problem : ''}"><div class="sw" style="background:${LINE_COLORS[l.color % LINE_COLORS.length]}">${pixImg(LINE_ICON[l.mode], '#ffffff', 2)}</div>
-        <div class="nm">${name} · ${n} stops${loop ? ' · loop' : ''}<div class="wait">${l.vehicles} ${l.vehicles === 1 ? one : many}${wait}</div>${bad ? `<div style="color:var(--bad-d);font-size:12px">${run!.problem}</div>` : ''}${l.mode === 'train' && canIC ? `<div><a data-ic="${l.id}" style="font-size:12px;color:var(--link);cursor:pointer">Upgrade to intercity</a></div>` : ''}</div>
+        <div class="nm">${name} · ${n} stops${loop ? ' · loop' : ''}<div class="wait">${l.vehicles} ${l.vehicles === 1 ? one : many}${wait}</div>${bad ? `<div style="color:var(--bad-d);font-size:12px">${run!.problem}</div>` : ''}${run?.note ? `<div style="color:var(--accent-ink);font-size:12px">${run.note}</div>` : ''}</div>
         ${edit ? `<div class="veh"><button data-v="${l.id}" data-d="-1" title="Remove a ${one}">${pixImg('minus', '#24324a', 2)}</button><button class="add" data-v="${l.id}" data-d="1" title="${fmtMoney(VEHICLE_COST[l.mode])} each">+ ${one}</button><button class="edit ${g.editingLine === l.id ? 'on' : ''}" data-edit="${l.id}" title="Add or remove stops">Edit</button><button class="del" data-del="${l.id}" title="Delete line">${pixImg('cross', '#b63b33', 2)}</button></div>` : ''}</div>`;
     }).join('') : `<div class="lines-empty"><img src="${toolIcon('line', 2)}"><span>No lines yet. Place stops, pick <b>Lines (L)</b>, then click a stop at each end.</span></div>`);
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => g.setVehicles(+(b as HTMLElement).dataset.v!, +(b as HTMLElement).dataset.d!)));
     el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => g.deleteLine(+(b as HTMLElement).dataset.del!)));
     el.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => g.editLine(+(b as HTMLElement).dataset.edit!)));
-    el.querySelectorAll('[data-ic]').forEach((b) => b.addEventListener('click', () => g.setLineMode(+(b as HTMLElement).dataset.ic!, 'intercity')));
   }
 
   refreshClock() {
@@ -573,8 +576,8 @@ export class App {
     if (def.limits?.vehicles !== undefined) rules.push(`<li>${ic('warn', '#d89a1c')} ${def.limits.vehicles === 1 ? 'Only 1 vehicle' : `At most ${def.limits.vehicles} vehicles`}</li>`);
     for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) rules.push(`<li>${ic('warn', '#d89a1c')} At most ${v} tiles of ${k}</li>`);
     for (const n of def.newThings ?? []) rules.push(`<li class="new">${ic('star', '#f28c38')} ${n}<span class="tag">NEW</span></li>`);
-    const tools = TOOL_ORDER.filter((t) => def.tools.includes(t) && t !== 'erase');
-    const feats = (def.features ?? []).map((f) => f === 'raised' ? 'Raised lines (Q)' : 'Intercity trains');
+    const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => def.tools.includes(t) && t !== 'erase');
+    const feats = (def.features ?? []).map(() => 'Raised lines (Q)');
     const w = this.modal(`<div class="kicker">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
       <ul class="rules">${rules.join('')}</ul>
       <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>

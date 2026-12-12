@@ -1,6 +1,6 @@
 import { World } from './world';
 import { Plan, TLine, Stop, LineMode, TRANSIT_STOP } from './plan';
-import { Building, Pt, Zone, T, NetEdge } from './types';
+import { Building, Pt, Zone, T, NetEdge, RAIL } from './types';
 import { WalkGrid, WALK_SPEED, MinHeap } from './walk';
 import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route, JUNCTION_CLEAR } from './links';
 import { sampleAt, segX, cumulative } from './geom';
@@ -135,6 +135,8 @@ export interface LineRun {
   headway: number;
   ok: boolean;
   problem: string;
+  /** Why a train line on part-intercity track runs normal trains. */
+  note: string;
   vehicles: TVeh[];
 }
 
@@ -193,7 +195,7 @@ export class Sim {
     if ([...plan.net.edges.values()].some((e) => e.kind === 'cycle')) this.ride = new WalkGrid(world, plan, true);
     for (const s of plan.stops.values()) if (s.kind === 'dock') this.dockBikes.set(s.id, DOCK_BIKES);
     this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
-    this.rails = new LinkGraph(plan.net, ['rail'], world.zones);
+    this.rails = new LinkGraph(plan.net, ['rail', 'intercity'], world.zones);
     for (const b of world.buildings) {
       this.access.set(b.id, buildingAccesses(plan, b));
       if (b.workers > 0 || (cfg.fans && b.residents > 0) || cfg.events?.some((e) => world.buildings[e.office] === b)) this.exits.set(b.id, buildingAccesses(plan, b));
@@ -892,7 +894,7 @@ export class Sim {
     const ang = l.dir === 1 ? q.ang : q.ang + Math.PI;
     let off: number;
     if (l.kind === 'highway') off = v.lane === 0 ? 0.36 : 0.15;
-    else if (l.kind === 'rail') off = 0.18;
+    else if (RAIL(l.kind)) off = 0.18;
     else off = 0.14;
     // right-hand traffic
     v.x = q.x - Math.sin(ang) * off;
@@ -1289,13 +1291,26 @@ export function computeRuns(world: World, plan: Plan, roads: LinkGraph, rails: L
     const loop = stops.length > 2 && stops[0].id === stops[stops.length - 1].id;
     const seq = loop ? stops.slice(0, -1) : stops;
     const order = loop ? seq : [...seq, ...seq.slice(1, -1).reverse()];
-    const run: LineRun = { line, mode: line.mode, visits: [], hops: [], cycle: 0, headway: 0, ok: true, problem: '', vehicles: [] };
     const graph = line.mode === 'bus' ? roads : rails;
     const onNet = line.mode === 'bus' || line.mode === 'train' || line.mode === 'intercity';
-    run.visits = order.map((stop) => ({
+    const visits = order.map((stop) => ({
       stop,
-      pos: onNet ? nearestEdgePos(plan.net, stop.x, stop.y, 0.5, (e) => e.kind === (line.mode === 'bus' ? 'road' : 'rail')) : null,
+      pos: onNet ? nearestEdgePos(plan.net, stop.x, stop.y, 0.5, (e) => (line.mode === 'bus' ? e.kind === 'road' : RAIL(e.kind))) : null,
     }));
+    let note = '';
+    if (line.mode === 'train' || line.mode === 'intercity') {
+      // the track decides: intercity trains only when every stretch is intercity track
+      const kinds = visits.map((a, k) => {
+        const b = visits[(k + 1) % visits.length];
+        const r = a.pos && b.pos && order.length >= 2 ? route(rails, a.pos, b.pos, () => true) : null;
+        return r ? r.links.map((l) => l.kind) : [];
+      });
+      const ic = kinds.length > 0 && kinds.every((ks) => ks.length && ks.every((k) => k === 'intercity'));
+      line.mode = ic ? 'intercity' : 'train';
+      const slow = kinds.findIndex((ks) => !ks.every((k) => k === 'intercity'));
+      if (!ic && slow >= 0 && kinds.some((ks) => ks.includes('intercity'))) note = `Normal rail between ${stopName(plan, visits[slow].stop)} and ${stopName(plan, visits[(slow + 1) % visits.length].stop)}: runs as a normal train`;
+    }
+    const run: LineRun = { line, mode: line.mode, visits, hops: [], cycle: 0, headway: 0, ok: true, problem: '', note, vehicles: [] };
     const vt = MODE_VEH[line.mode];
     const v = VEH[vt].vmax;
     if (order.length < 2) { run.ok = false; run.problem = 'needs at least two stops'; }
@@ -1341,7 +1356,7 @@ export function hopPolyline(hop: Hop): { x: number; y: number; h: number }[] {
 }
 
 function SPEED_ROAD_REF(l: Link) {
-  return l.kind === 'highway' ? 3.6 : l.kind === 'rail' ? l.vmax : 3.6;
+  return l.kind === 'highway' ? 3.6 : RAIL(l.kind) ? l.vmax : 3.6;
 }
 
 function insertSorted(lane: Veh[], v: Veh) {

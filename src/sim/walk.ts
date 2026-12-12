@@ -50,7 +50,7 @@ export class WalkGrid {
     const edges = [...plan.net.edges.values()];
     // barriers first, then walkable structures on top
     for (const e of edges) {
-      if (e.kind === 'highway' || e.kind === 'rail') this.stamp(e, (_i, h) => h < 0.3, HW[e.kind] * 0.9, () => BLOCK, false);
+      if (e.kind === 'highway' || e.kind === 'rail' || e.kind === 'intercity') this.stamp(e, (_i, h) => h < 0.3, HW[e.kind] * 0.9, () => BLOCK, false);
     }
     for (const e of edges) {
       if (e.kind === 'road') this.stamp(e, (_i, h) => h < 0.3, HW.road * 0.9, () => 1.1, true);

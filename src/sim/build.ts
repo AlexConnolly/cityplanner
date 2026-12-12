@@ -1,11 +1,11 @@
 import { World } from './world';
 import { Plan, Stop, StopKind } from './plan';
-import { LineKind, Pt, Pt3, T, HW, RAISED_H, BRIDGE_H, RAMP_LEN, NetEdge, Zone } from './types';
+import { LineKind, RAIL, Pt, Pt3, T, HW, RAISED_H, BRIDGE_H, RAMP_LEN, NetEdge, Zone } from './types';
 import { simplify, splineResample, resample, segX, cumulative, dist, SAMPLE } from './geom';
 import { SegIndex } from './segindex';
 import { clamp, smooth } from '../util';
 
-export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, rail: 2500, path: 200, cycle: 600 };
+export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, rail: 2500, intercity: 4000, path: 200, cycle: 600 };
 export const HIRE_COST = 15000;
 export const RAISED_MULT = 2.5;
 export const BRIDGE_MULT = 3;
@@ -55,7 +55,7 @@ export interface BuildPlan {
   len: number;
 }
 
-const COMPAT: Record<LineKind, LineKind[]> = { road: ['road', 'highway'], highway: ['road', 'highway'], rail: ['rail'], path: ['path', 'cycle'], cycle: ['cycle', 'path'] };
+const COMPAT: Record<LineKind, LineKind[]> = { road: ['road', 'highway'], highway: ['road', 'highway'], rail: ['rail', 'intercity'], intercity: ['rail', 'intercity'], path: ['path', 'cycle'], cycle: ['cycle', 'path'] };
 // at-grade crossings that are allowed without a junction (pedestrians cross roads)
 const FOOT = (k: LineKind) => k === 'path' || k === 'cycle';
 const CROSSABLE = (a: LineKind, b: LineKind) => (FOOT(a) && b === 'road') || (a === 'road' && FOOT(b));
@@ -252,7 +252,7 @@ export function planLine(world: World, plan: Plan, rules: BuildRules, kind: Line
     if (c.type === 'conflict') {
       bad[c.i] = bad[c.i + 1] = true;
       const other = plan.net.edges.get(c.edge)!.kind;
-      reasons.add(other === 'rail' || kind === 'rail' ? 'Rail can only cross other lines by bridge: raise one of them' : FOOT(kind) && other === 'highway' ? 'People cannot cross a highway: build a footbridge' : 'Not enough clearance: raise one line higher');
+      reasons.add(RAIL(other) || RAIL(kind) ? 'Rail can only cross other lines by bridge: raise one of them' : FOOT(kind) && other === 'highway' ? 'People cannot cross a highway: build a footbridge' : 'Not enough clearance: raise one line higher');
     }
   }
   for (let k = 1; k < crossings.length; k++) {
@@ -519,7 +519,7 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
   if (ek) {
     let best: { x: number; y: number; h: number; ang: number } | null = null, bd = 0.7;
     for (const e of plan.net.edges.values()) {
-      if (e.kind !== ek) continue;
+      if (e.kind !== ek && !(ek === 'rail' && RAIL(e.kind))) continue;
       for (let i = 0; i < e.pts.length - 1; i++) {
         const a = e.pts[i], b = e.pts[i + 1];
         if ((kind === 'bus' || kind === 'dock') && (a.h > 0.05 || b.h > 0.05)) continue;

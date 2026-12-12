@@ -251,7 +251,7 @@ export interface LineStyleCtx {
 
 /** Shade a world point covered by ground lines. Returns null when no line covers it. */
 export function lineColor(near: Map<LineKind, Near>, x: number, y: number, px: number, py: number, ctx: LineStyleCtx): C3 | null {
-  const road = near.get('road'), hwy = near.get('highway'), rail = near.get('rail'), path = near.get('path'), cyc = near.get('cycle');
+  const road = near.get('road'), hwy = near.get('highway'), rail = near.get('rail') ?? near.get('intercity'), path = near.get('path'), cyc = near.get('cycle');
   const n = hash2(px, py, 31);
   // asphalt first: highways then roads
   let best: { kind: 'road' | 'highway'; nr: Near } | null = null;
@@ -293,14 +293,14 @@ export function lineColor(near: Map<LineKind, Near>, x: number, y: number, px: n
     return tile ? [214, 196, 156] : [204, 184, 144];
   }
   if (rail && Math.abs(rail.d) < HW.rail) {
-    const ad = Math.abs(rail.d);
+    const ad = Math.abs(rail.d), ic = !near.get('rail');
     for (const tc of [-0.18, 0.18]) {
       const dt = rail.d - tc;
       if (Math.abs(Math.abs(dt) - 0.06) < 0.018) return [196, 198, 206];
-      if (Math.abs(dt) < 0.11 && (rail.s % 0.16) < 0.06) return [108, 82, 62];
+      if (Math.abs(dt) < 0.11 && (rail.s % 0.16) < 0.06) return ic ? [184, 186, 190] : [108, 82, 62];
     }
-    if (ad > 0.4) return [112, 104, 96];
-    return [146 + n * 14, 136 + n * 12, 124 + n * 10];
+    if (ad > 0.4) return ic ? [70, 76, 88] : [112, 104, 96];
+    return ic ? [96 + n * 10, 100 + n * 10, 110 + n * 10] : [146 + n * 14, 136 + n * 12, 124 + n * 10];
   }
   return null;
 }

@@ -101,13 +101,15 @@ function deckSurface(e: NetEdge, d: number, s: number, hw: number, px: number, p
     case 'cycle':
       if (ad > hw - 0.1) return [236, 236, 226];
       return [62 + n * 8, 150 + n * 8, 96 + n * 6];
-    case 'rail':
+    case 'rail': case 'intercity': {
+      const ic = e.kind === 'intercity';
       for (const tc of [-0.18, 0.18]) {
         const dt = d - tc;
         if (Math.abs(Math.abs(dt) - 0.06) < 0.018) return [196, 198, 206];
-        if (Math.abs(dt) < 0.11 && (s % 0.16) < 0.06) return [108, 82, 62];
+        if (Math.abs(dt) < 0.11 && (s % 0.16) < 0.06) return ic ? [184, 186, 190] : [108, 82, 62];
       }
-      return [146 + n * 14, 136 + n * 12, 124 + n * 10];
+      return ic ? [96 + n * 10, 100 + n * 10, 110 + n * 10] : [146 + n * 14, 136 + n * 12, 124 + n * 10];
+    }
   }
 }
 

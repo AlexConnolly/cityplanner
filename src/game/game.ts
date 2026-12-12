@@ -8,7 +8,7 @@ import { HIRE_COST, windy, planLine, buildablePrefix, extendStroke, commitLine, 
 import { Sim, DT, DEADLINE, DOCK_BIKES, computeRuns, hopPolyline, LineRun, stopName, buildingAccess, roadJoins, roadCut, commuters, Commute, crossKey, ACCESS_R } from '../sim/sim';
 import { sampleAt } from '../sim/geom';
 import { LinkGraph } from '../sim/links';
-import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
+import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, NUMBERED_TOOLS, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
 export type { RunResult };
 import { sfx } from '../audio';
 import { clamp, fmtTime } from '../util';
@@ -26,7 +26,7 @@ export interface GameHooks {
 
 
 const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport', dock: 'dock', solar: 'solar', wind: 'wind' };
-const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path', cycle: 'cycle' };
+const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', intercity: 'intercity', path: 'path', cycle: 'cycle' };
 
 function windyTiles(w: World) {
   const out: [number, number][] = [];
@@ -74,7 +74,6 @@ export class Game {
   private commutes?: Commute[];
   private acc = 0;
   private lastHome = 0;
-  private runsDirty = true;
   time = 0;
   dragPan: { x: number; y: number; cx: number; cy: number } | null = null;
   camTarget = { x: 0, y: 0, scale: 2 };
@@ -113,7 +112,13 @@ export class Game {
     this.tool = def.tools.find((t) => t !== 'erase') ?? 'road';
     this.fitCamera();
     r.networkChanged();
+    this.refreshRuns();
     this.updateJoins(false);
+  }
+
+  /** Also settles each train line's mode from its track, so cost and the Lines panel are right at once. */
+  private refreshRuns() {
+    this.runs = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail', 'intercity'], this.world.zones));
   }
 
   /** Buildings with drivers: how many are on a road, of how many. Null when nobody needs a road. */
@@ -281,7 +286,7 @@ export class Game {
     this.world.net = this.r.world.net = this.plan.net;
     this.world.pads = this.r.world.pads = airportPads(this.plan);
     this.r.networkChanged();
-    this.runsDirty = true;
+    this.refreshRuns();
     this.updateJoins(true);
     this.hooks.changed();
   }
@@ -458,7 +463,7 @@ export class Game {
     this.plan.lines.set(id, { id, mode, stops: d, vehicles: 1, color });
     this.afterEdit();
     sfx('placeStop', { rate: 1.2 });
-    const run = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones)).find((r) => r.line.id === id);
+    const run = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail', 'intercity'], this.world.zones)).find((r) => r.line.id === id);
     if (run && !run.ok) this.hooks.toast(`Line ${run.problem}`, 'bad');
     else if (run) {
       const [one] = VEHICLE_WORD[mode];
@@ -480,17 +485,6 @@ export class Game {
     l.vehicles = n;
     this.afterEdit();
     sfx('click', { rate: delta > 0 ? 1.15 : 0.9 });
-  }
-
-  setLineMode(lineId: number, mode: LineMode) {
-    const l = this.plan.lines.get(lineId);
-    if (!l || this.phase !== 'build') return;
-    const delta = (VEHICLE_COST[mode] - VEHICLE_COST[l.mode]) * l.vehicles;
-    if (delta > this.def.budget - this.cost()) { this.hooks.toast('Not enough budget', 'bad'); sfx('invalid'); return; }
-    this.snapshot();
-    l.mode = mode;
-    this.afterEdit();
-    sfx('toggle');
   }
 
   deleteLine(lineId: number) {
@@ -663,8 +657,7 @@ export class Game {
     if (k === '-') this.zoomAt(-1, innerWidth / 2, innerHeight / 2);
     const n = parseInt(k, 10);
     if (n >= 1 && n <= 9) {
-      const order: ToolId[] = ['road', 'highway', 'rail', 'path', 'cycle', 'bus', 'station', 'pier', 'airport', 'dock', 'solar', 'wind'];
-      const avail = order.filter((t) => this.def.tools.includes(t));
+      const avail = NUMBERED_TOOLS.filter((t) => this.def.tools.includes(t));
       if (avail[n - 1]) this.setTool(avail[n - 1]);
     }
   }
@@ -871,10 +864,6 @@ export class Game {
 
   /** Route lines: ground-level stretches go under buildings and vehicles, raised and air stretches over them. */
   private drawRoutes(g: CanvasRenderingContext2D, sp: (x: number, y: number, h?: number) => [number, number], ground: boolean) {
-    if (this.runsDirty) {
-      this.runs = computeRuns(this.world, this.plan, new LinkGraph(this.plan.net, ['road', 'highway'], this.world.zones), new LinkGraph(this.plan.net, ['rail'], this.world.zones));
-      this.runsDirty = false;
-    }
     g.globalAlpha = this.phase === 'build' ? 0.95 : 0.4;
     g.lineWidth = 2;
     this.runs.forEach((run, ri) => {

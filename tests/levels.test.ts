@@ -19,7 +19,7 @@ function run(def: LevelDef, steps: SolStep[]) {
   return { world, plan, sim, r: evaluate(def, world, plan, sim) };
 }
 
-const TOOL_OF: Record<string, string> = { road: 'road', highway: 'highway', rail: 'rail', path: 'path', cycle: 'cycle', dock: 'dock', solar: 'solar', wind: 'wind', bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
+const TOOL_OF: Record<string, string> = { road: 'road', highway: 'highway', rail: 'rail', intercity: 'intercity', path: 'path', cycle: 'cycle', dock: 'dock', solar: 'solar', wind: 'wind', bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
 
 describe('level catalogue', () => {
   it('has unique sequential ids', () => {
@@ -66,7 +66,6 @@ describe.each(LEVELS.filter((l) => !only || only.includes(l.id)).map((l) => [l.i
       const t = 'draw' in st ? st.draw : 'stop' in st ? st.stop : 'line';
       expect(def.tools, `tool ${t}`).toContain(TOOL_OF[t] ?? 'line');
       if ('draw' in st && st.raised) expect(def.features ?? []).toContain('raised');
-      if ('line' in st && st.line === 'intercity') expect(def.features ?? []).toContain('intercity');
     }
     const lim = def.limits ?? {};
     const stops = [...plan.stops.values()].filter((s) => !s.locked).length;
