@@ -42,6 +42,9 @@ export interface SimConfig {
   rentShare?: number;
 }
 
+/** Minutes of a train or bus trip as the traveller weighs them: walking to the first stop (and between stops), waiting, riding, walking home. */
+export interface TransitParts { toStop: number; wait: number; ride: number; home: number }
+
 export const DOCK_BIKES = 10;
 export const HIRE_FEEL = 0.7;
 
@@ -103,7 +106,8 @@ export interface Person {
   /** Minutes lost per cause key. */
   lost: Map<number, number>;
   /** The trip times this person compared when choosing how to get home. */
-  seen?: { walk?: number; car?: number; transit?: number; bike?: number };
+  /** Minutes each way home looked like when leaving work; carFelt is what the driver weighed (parking and cost add a fifth). */
+  seen?: { walk?: number; car?: number; carFelt?: number; transit?: number; transitParts?: TransitParts; bike?: number };
 }
 
 export interface LostCause {
@@ -185,7 +189,7 @@ export class Sim {
   walkF = 1;
   weather: Weather = 'clear';
   private rnd: () => number;
-  private transitCache = new Map<string, { legs: Leg[]; t: number } | null>();
+  private transitCache = new Map<string, { legs: Leg[]; t: number; parts: TransitParts } | null>();
   events: string[] = [];
 
   constructor(public world: World, public plan: Plan, public cfg: SimConfig) {
@@ -277,7 +281,7 @@ export class Sim {
           // a queue for the car park exits shows up as extra minutes before the drive even starts
           const queue = this.people.reduce((n, q) => n + (q.state === 'parkwait' && q.office === p.office ? 1 : 0), 0);
           const c = (r.time / this.carF + 1.5 + queue / (2.4 * Math.max(1, this.exits.get(p.office.id)?.length ?? 1))) * 1.2;
-          if (seen) seen.car = c / 1.2;
+          if (seen) { seen.car = c / 1.2; seen.carFelt = c; }
           if (!this.cfg.carChoice) return { legs: [{ k: 'drive' }], mode: 'car' };
           if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
         }
@@ -285,7 +289,7 @@ export class Sim {
     }
     // transit
     const tr = this.transitPlan(p, from, isOffice);
-    if (seen && tr) seen.transit = tr.t;
+    if (seen && tr) { seen.transit = tr.t; seen.transitParts = tr.parts; }
     if (tr && (!best || tr.t < best.cost)) best = { legs: tr.legs, mode: 'transit', cost: tr.t };
     const bk = this.bikePlan(p, from, isOffice);
     if (seen && bk) seen.bike = bk.t;
@@ -389,26 +393,35 @@ export class Sim {
       const t = d + toHome.get(s.id)!;
       if (t < bestT) { bestT = t; bestS = s.id; }
     }
-    let res: { legs: Leg[]; t: number } | null = null;
+    let res: { legs: Leg[]; t: number; parts: TransitParts } | null = null;
     if (bestS >= 0 && isFinite(bestT)) {
       const legs: Leg[] = [{ k: 'walk', to: p.home.door, key: homeKey }];
+      const parts: TransitParts = { toStop: 0, wait: 0, ride: 0, home: toHome.get(bestS)! };
       let cur = bestS;
       while (true) {
         const pv = prev.get(cur)!;
         if (pv.from === -1) {
           const s = this.plan.stops.get(cur)!;
           legs.push({ k: 'walk', to: { x: s.x, y: s.y }, key: 's' + cur, toStop: cur });
+          parts.toStop += dist.get(cur)!;
           break;
         }
         const pl = pv as { from: number; line: number };
+        const step = dist.get(cur)! - dist.get(pl.from)!;
         if (pl.line === -1) {
           const s = this.plan.stops.get(cur)!;
           legs.push({ k: 'walk', to: { x: s.x, y: s.y }, key: 's' + cur, toStop: cur });
-        } else legs.push({ k: 'ride', line: pl.line, from: pl.from, to: cur });
+          parts.toStop += step;
+        } else {
+          legs.push({ k: 'ride', line: pl.line, from: pl.from, to: cur });
+          const run = runs.find((r) => r.line.id === pl.line)!;
+          const wait = Math.min(run.headway / 2, 15) + 1.5;
+          parts.wait += wait; parts.ride += step - wait;
+        }
         cur = pl.from;
       }
       legs.reverse();
-      res = { legs, t: bestT };
+      res = { legs, t: bestT, parts };
     }
     if (ck) this.transitCache.set(ck, res);
     return res;

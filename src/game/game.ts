@@ -12,7 +12,7 @@ import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, NUMBERED
 export type { RunResult };
 import { sfx } from '../audio';
 import { clamp, fmtTime } from '../util';
-import { heatFacts, HeatLayer, Fact } from './analysis';
+import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, Mood } from './analysis';
 
 export type Phase = 'build' | 'run' | 'done';
 
@@ -87,6 +87,16 @@ export class Game {
   /** Live traffic heat during the run (from level 21, H). */
   heatLive = false;
   private windyTiles?: [number, number][];
+
+  /** The home whose mood pie is under a screen point (CSS pixels), on the People heatmap. */
+  homeAt(cssX: number, cssY: number) {
+    if (this.heat !== 'people' || !this.sim) return null;
+    for (const [b, ps] of homeMoods(this.sim)) {
+      const [x, y] = this.r.worldToScreen(b.x + b.w / 2, b.y + b.d / 2);
+      if (Math.hypot(x - cssX, y - MOOD_LIFT - cssY) < 15) return { b, ps, x, y: y - MOOD_LIFT };
+    }
+    return null;
+  }
 
   setHeat(layer: HeatLayer | null) {
     if (layer && !this.heat) {
@@ -813,7 +823,7 @@ export class Game {
       }
     }
     const { buf, n } = this.peopleBuffer();
-    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.dockLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); this.heatPins(sc, toPx); }, (g, view) => this.underlay(g, view));
+    this.r.frame(this.tod(), this.time, dyn, buf, n, (g, view) => this.overlay(g, view), (sc, toPx) => { if (this.showcase) return; this.zoneLabels(sc, toPx); this.officeLabels(sc, toPx); this.dockLabels(sc, toPx); this.joinLabels(sc, toPx); this.stopMarkers(sc, toPx); this.drawPins(sc, toPx); this.moodPies(sc, toPx); this.heatPins(sc, toPx); }, (g, view) => this.underlay(g, view));
   }
 
   private pbuf = new Float32Array(6 * 512);
@@ -1261,7 +1271,7 @@ export class Game {
         pts.forEach((p, i) => (i ? g.lineTo(...sp(p.x, p.y, p.h + 0.1)) : g.moveTo(...sp(p.x, p.y, p.h + 0.1))));
         g.stroke();
       });
-    } else {
+    } else if (mode === 'carbon') {
       let top = 1e-6;
       for (const h of heat.edges.values()) for (let i = 0; i < h.co2Car.length; i++) top = Math.max(top, h.co2Car[i] + h.co2Bus[i]);
       for (const h of heat.edges.values()) {
@@ -1278,6 +1288,26 @@ export class Game {
     g.lineCap = 'butt';
     g.lineWidth = 1;
     g.globalAlpha = 1;
+  }
+
+  /** One pie per home on the People heatmap: how its car owners chose, at a fixed screen size. */
+  private moodPies(g: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
+    if (this.heat !== 'people' || !this.sim) return;
+    const dpr = this.r.dpr, R = 11 * dpr;
+    for (const [b, ps] of homeMoods(this.sim)) {
+      const [cx, cy0] = toPx(b.x + b.w / 2, b.y + b.d / 2), cy = cy0 - MOOD_LIFT * dpr;
+      g.fillStyle = '#fdf7ec';
+      g.beginPath(); g.arc(cx, cy, R + 3 * dpr, 0, Math.PI * 2); g.fill();
+      let a = -Math.PI / 2;
+      for (const m of MOODS) {
+        const n = ps.filter((p) => moodOf(p) === m).length;
+        if (!n) continue;
+        const da = (n / ps.length) * Math.PI * 2;
+        g.fillStyle = MOOD_COL[m];
+        g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, a, a + da); g.closePath(); g.fill();
+        a += da;
+      }
+    }
   }
 
   /** Numbered pins on the heatmap's facts, at a fixed screen size. */
@@ -1398,6 +1428,9 @@ export class Game {
 const CAUSE_COL = ['#b63b33', '#e7a91e'];
 export const HEAT_LIVE_LEVEL = 21;
 export const HEAT_COL = ['#4fc36b', '#f2c14e', '#f08a3c', '#e0443a'];
+export const MOODS: Mood[] = ['switched', 'near', 'far', 'none'];
+export const MOOD_COL: Record<Mood, string> = { switched: '#2fbf71', near: '#f6b93b', far: '#e8543e', none: '#8a94a6' };
+const MOOD_LIFT = 10;
 export const TONE_COL: Record<Fact['tone'], string> = { red: '#d9473c', amber: '#e08a1e', blue: '#3a7bd5', ink: '#24324a', co2: '#7a5aa6' };
 const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60] };
 const ZONE_LABEL: Record<Exclude<ZoneRule, 'closure'>, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', noBuild: 'No building' };
