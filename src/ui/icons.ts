@@ -5,7 +5,7 @@ import { LineKind, NetEdge } from '../sim/types';
 import { Sprite } from '../render/voxel';
 
 // Hand-drawn pixel icons. '.' is transparent.
-const PIX: Record<string, string[]> = {
+export const PIX: Record<string, string[]> = {
   star: [
     '....##....',
     '....##....',

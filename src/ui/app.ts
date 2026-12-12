@@ -6,7 +6,7 @@ import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../
 import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
 import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, worstPart } from '../game/analysis';
-import { HEAT_LIVE_LEVEL, HEAT_COL, TONE_COL } from '../game/game';
+import { HEAT_LIVE_LEVEL, HEAT_COL } from '../game/game';
 import { fmtTime, fmtMoney, fmtCo2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
 import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, TransitParts, LostCause, stopName, weatherAt, Weather, Forecast, DOCK_BIKES } from '../sim/sim';
@@ -715,27 +715,32 @@ export class App {
     this.ui.querySelector('#heatui')?.remove();
     const el = document.createElement('div');
     el.id = 'heatui';
-    const title: Record<Exclude<HeatLayer, 'people'>, string> = { traffic: 'Where people lost time', choices: 'How people chose to travel', carbon: 'Where the CO₂ came from' };
-    const legend: Record<Exclude<HeatLayer, 'people'>, string> = {
-      traffic: `Free ${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')} Stuck`,
-      choices: `<i style="background:#f08a3c"></i> cars <i style="background:#4f8ff0"></i> lines <i style="background:#34c778"></i> on foot or bike`,
-      carbon: `<i style="background:#967 ;background:rgba(150,110,200,.8)"></i> bigger cloud, more CO₂`,
-    };
     const layers: HeatLayer[] = ['traffic', 'choices', 'carbon', ...(homeMoods(g.sim!).size ? ['people' as const] : [])];
     const facts = g.facts;
     el.innerHTML = `<div class="heat-tabs panel">${layers.map((l) => `<button class="${l === layer ? 'on' : ''}" data-l="${l}">${cap(l)}</button>`).join('')}</div>
-      ${layer === 'people' ? this.moodBadge(r) : `<div class="heat-facts panel"><div class="kicker">Heatmap · ${layer}</div><h4>${title[layer]}</h4>
-        ${facts.length ? facts.map((f, i) => `<button class="hfact" data-f="${i}"><span class="n" style="background:${TONE_COL[f.tone]}">${i + 1}</span><span class="tx"><b>${f.title}</b><span>${f.line}</span></span></button>`).join('') : '<p class="hnone">Nothing held anyone up.</p>'}
-        <div class="hlegend">${legend[layer]}</div></div>`}
+      ${layer === 'people' ? this.moodBadge(r) : this.heatBadge(r, layer)}
       <div class="heat-actions"><button class="btn" data-a="back">Back to results</button><button class="btn primary" data-a="edit">Edit design</button></div>`;
     this.ui.appendChild(el);
     this.ui.classList.add('heat-mode');
     this.bindButtons(el);
     el.querySelectorAll<HTMLElement>('[data-l]').forEach((b) => b.addEventListener('click', () => { sfx('click'); this.showHeat(r, b.dataset.l as HeatLayer, back); }));
-    el.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.addEventListener('click', () => { const f = facts[+b.dataset.f!]; g.focus(f.at.x, f.at.y); }));
     const close = () => { el.remove(); this.ui.classList.remove('heat-mode'); };
     el.querySelector('[data-a=back]')!.addEventListener('click', () => { close(); g.setHeat(null); back(); });
     el.querySelector('[data-a=edit]')!.addEventListener('click', () => { const pins = facts.slice(0, 2).map((f) => f.at); close(); g.stopRun(); g.pins = pins; });
+  }
+
+  /** Heatmap badge: the layer's one number, in icons. Traffic: people late. Choices: how many went each way. Carbon: CO₂ against the cap. */
+  private heatBadge(r: RunResult, layer: Exclude<HeatLayer, 'people'>) {
+    if (layer === 'choices') {
+      const ways: [string, number, string][] = [['car', r.byMode.car, '#f08a3c'], [this.game!.sim!.runs.length ? this.lineIcon() : 'bus', r.byMode.transit, '#4f8ff0'], ['bike', r.byMode.bike, '#34c778'], ['person', r.byMode.walk, '#34c778']];
+      return `<div class="heat-badge panel row">${ways.filter(([, n]) => n).map(([ic, n, col]) => `<div>${pixImg(ic, col, 3)}<b>${n}</b></div>`).join('')}</div>`;
+    }
+    if (layer === 'carbon') {
+      const net = Math.max(0, r.co2 - r.offset), cap = this.game!.def.maxCo2;
+      return `<div class="heat-badge panel ${cap && net > cap ? 'over' : ''}">${pixImg('cloud', '#7a5aa6', 3)}<b>${Math.round(net).toLocaleString('en-US')}</b><em>kg${cap ? ` / ${cap.toLocaleString('en-US')}` : ''}</em></div>`;
+    }
+    const late = r.late + r.stuck;
+    return `<div class="heat-badge panel ${late ? 'over' : ''}">${late ? `${pixImg('clock', '#d9473c', 3)}<b>${late}</b><em>late</em>` : pixImg('check', '#26a37a', 6)}</div>`;
   }
 
   /** People heatmap badge: one big number, how many more drivers the CO₂ cap needs, or else how many nearly switched. */

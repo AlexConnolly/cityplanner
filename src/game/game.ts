@@ -11,6 +11,7 @@ import { LinkGraph } from '../sim/links';
 import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, NUMBERED_TOOLS, applySteps, evaluate, levelCost, treesCut, RunResult, joinShare } from './level';
 export type { RunResult };
 import { sfx } from '../audio';
+import { PIX } from '../ui/icons';
 import { clamp, fmtTime } from '../util';
 import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, Mood, nearGlows } from './analysis';
 
@@ -1326,7 +1327,7 @@ export class Game {
         const tx = x0 + 2 * dpr + (k % 2) * (T + 2 * dpr), ty = y0 + 2 * dpr + Math.floor(k / 2) * (T + 2 * dpr);
         g.fillStyle = MOOD_COL[m];
         g.beginPath(); g.roundRect(tx, ty, T, T, 3 * dpr); g.fill();
-        const icon = m !== 'switched' ? MOOD_ICON.car : top === 'bike' ? MOOD_ICON.bike : top === 'walk' ? MOOD_ICON.person : lineIcon;
+        const icon = m !== 'switched' ? PIX.car : top === 'bike' ? PIX.bike : top === 'walk' ? PIX.person : lineIcon;
         const ix = Math.round(tx + (T - icon[0].length * u) / 2), iy = Math.round(ty + (T - icon.length * u) / 2);
         g.fillStyle = '#fff';
         icon.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') g.fillRect(ix + i * u, iy + j * u, u, u); }));
@@ -1338,17 +1339,21 @@ export class Game {
   private heatPins(sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) {
     if (!this.heat) return;
     const dpr = this.r.dpr;
-    this.facts.forEach((f, i) => {
-      const [x, y] = toPx(f.at.x, f.at.y);
-      const col = TONE_COL[f.tone], cy = y - 30 * dpr;
+    const u = Math.max(1, Math.round(2 * dpr)), H = 26 * dpr;
+    sc.font = `900 ${14 * dpr}px Nunito, sans-serif`; sc.textAlign = 'left'; sc.textBaseline = 'middle';
+    for (const f of this.facts) {
+      const [x, y] = toPx(f.at.x, f.at.y), icon = PIX[f.icon] ?? [];
+      const iw = (icon[0]?.length ?? 0) * u, tw = sc.measureText(f.value).width, w = 8 * dpr + iw + 5 * dpr + tw + 9 * dpr, cy = y - 34 * dpr;
       sc.strokeStyle = '#fff'; sc.lineWidth = 2 * dpr;
       sc.beginPath(); sc.moveTo(x, y); sc.lineTo(x, cy); sc.stroke();
       sc.fillStyle = '#fff'; sc.beginPath(); sc.arc(x, y, 4 * dpr, 0, Math.PI * 2); sc.fill();
-      sc.fillStyle = col; sc.lineWidth = 2.5 * dpr;
-      sc.beginPath(); sc.arc(x, cy, 13 * dpr, 0, Math.PI * 2); sc.fill(); sc.stroke();
-      sc.fillStyle = '#fff'; sc.font = `900 ${15 * dpr}px Nunito, sans-serif`; sc.textAlign = 'center'; sc.textBaseline = 'middle';
-      sc.fillText(String(i + 1), x, cy + dpr);
-    });
+      sc.fillStyle = TONE_COL[f.tone]; sc.lineWidth = 2.5 * dpr;
+      sc.beginPath(); sc.roundRect(x - w / 2, cy - H / 2, w, H, H / 2); sc.fill(); sc.stroke();
+      sc.fillStyle = '#fff';
+      const ix = Math.round(x - w / 2 + 8 * dpr), iy = Math.round(cy - (icon.length * u) / 2);
+      icon.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') sc.fillRect(ix + i * u, iy + j * u, u, u); }));
+      sc.fillText(f.value, ix + iw + 5 * dpr, cy + dpr);
+    }
   }
 
   /** Lines tool: a bright marker over every stop, at a fixed screen size. */
@@ -1511,11 +1516,6 @@ const STOP_ICON: Record<StopKind, string[]> = {
   dock: ['.....#...', '..####...', '.##.#.##.', '#..#.#..#', '.##...##.'],
   solar: [],
   wind: [],
-};
-const MOOD_ICON = {
-  car: ['..####..', '.#....#.', '########', '########', '.##..##.'],
-  bike: ['....##..', '.....#..', '.##.###.', '#..##..#', '#..#...#', '.##...##'],
-  person: ['.##.', '.##.', '####', '####', '.##.', '.#.#', '.#.#'],
 };
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };
