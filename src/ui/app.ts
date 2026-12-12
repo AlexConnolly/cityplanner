@@ -1,7 +1,7 @@
 import { Renderer } from '../render/renderer';
 import { Game, RunResult } from '../game/game';
 import { LevelDef, ToolId, applySteps, planFromJSON, VEHICLE_COST, TOOL_GROUPS } from '../game/level';
-import { LEVELS, CHAPTERS, levelById } from '../game/levels';
+import { LEVELS, CHAPTERS, levelById, levelNum, nextLevel } from '../game/levels';
 import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
 import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
 import { audio, sfx } from '../audio';
@@ -301,7 +301,7 @@ export class App {
       const b = document.createElement('button');
       b.className = `lvl ${open ? '' : 'locked'}`;
       const isNew = open && !p?.done;
-      b.innerHTML = `<div class="thumb"><span class="n">${l.id}</span>${isNew ? '<span class="badge">NEW</span>' : ''}${open ? '' : `<div class="lockico">${pixImg('lock', '#fff', 5)}</div>`}</div>
+      b.innerHTML = `<div class="thumb"><span class="n">${levelNum(l)}</span>${isNew ? '<span class="badge">NEW</span>' : ''}${open ? '' : `<div class="lockico">${pixImg('lock', '#fff', 5)}</div>`}</div>
         <div class="t">${l.name}</div>
         <div class="s">${[1, 2, 3].map((i) => `<img class="pix ${p && p.stars >= i ? '' : 'off'}" src="${pixIcon('star', '#f6b93b', 3)}">`).join('')}</div>`;
       const th = b.querySelector('.thumb') as HTMLElement;
@@ -351,7 +351,7 @@ export class App {
     const ui = this.ui;
     ui.innerHTML = `
       <div id="hud-top">
-        <div class="panel chip level-chip"><div class="lv-num">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM${def.fans ? `<br>Get ${def.fans} fans to the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` : ''}</div><div class="lv-join hidden"></div></div>
+        <div class="panel chip level-chip"><div class="lv-num">Level ${levelNum(def)} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM${def.fans ? `<br>Get ${def.fans} fans to the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` : ''}</div><div class="lv-join hidden"></div></div>
         <div class="spacer"></div>
         <div class="panel chip clock"><div class="row"><div class="time"></div>${def.forecast ? '<div class="wx"></div>' : ''}<div class="counts"><div class="home"></div>${def.fans ? '<div class="fan"></div>' : ''}</div></div><div class="bar"><div class="fill t"></div>${wetBands(def.forecast)}${def.fans && (def.showTime ?? SHOW_TIME) < DEADLINE ? `<div class="mark show" style="left:${((def.showTime ?? SHOW_TIME) / DEADLINE) * 100}%" title="The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)}"></div>` : ''}</div><div class="bar"><div class="fill home h"></div></div>${def.fans ? '<div class="bar"><div class="fill fan f"></div></div>' : ''}</div>
         <div class="panel chip budget"><div class="row"><div class="spent"></div><div class="of">of ${fmtMoney(def.budget)}</div></div>
@@ -474,7 +474,7 @@ export class App {
         <button class="${sp === 1 ? 'on' : ''}" data-s="1" title="Normal speed">${pixImg('play', sp === 1 ? '#fff' : '#24324a', 3)}</button>
         <button class="${sp === 3 ? 'on' : ''}" data-s="3" title="Fast">${pixImg('ff', sp === 3 ? '#fff' : '#24324a', 3)}</button>
         <button class="${sp === 8 ? 'on' : ''}" data-s="8" title="Fastest">${pixImg('fff', sp === 8 ? '#fff' : '#24324a', 3)}</button></div>
-        ${g.def.id >= HEAT_LIVE_LEVEL ? `<button class="btn heat-live ${g.heatLive ? 'on' : ''}" data-a="heat" title="Show where traffic builds up (H)"><span class="sw">${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')}</span> Heat (H)</button>` : ''}
+        ${levelNum(g.def) >= levelNum(levelById(HEAT_LIVE_LEVEL)!) ? `<button class="btn heat-live ${g.heatLive ? 'on' : ''}" data-a="heat" title="Show where traffic builds up (H)"><span class="sw">${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')}</span> Heat (H)</button>` : ''}
         <button class="btn" data-a="stop">${pixImg('stop', '#24324a', 2)} Back to building</button>`;
       go.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
         const s = +(b as HTMLElement).dataset.s!;
@@ -593,7 +593,7 @@ export class App {
     for (const n of def.newThings ?? []) rules.push(`<li class="new">${ic('star', '#f28c38')} ${n}<span class="tag">NEW</span></li>`);
     const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => def.tools.includes(t) && t !== 'erase');
     const feats = (def.features ?? []).map(() => 'Raised lines (Q)');
-    const w = this.modal(`<div class="kicker">Level ${def.id} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
+    const w = this.modal(`<div class="kicker">Level ${levelNum(def)} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
       <ul class="rules">${rules.join('')}</ul>
       <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>
       ${def.hints?.length ? `<p style="font-size:14px;margin-top:14px">${def.hints.map((h) => `• ${h}`).join('<br>')}</p>` : ''}
@@ -661,7 +661,7 @@ export class App {
     const g = this.game!;
     const def = g.def;
     const starsAfter = totalStars();
-    const next = levelById(def.id + 1);
+    const next = nextLevel(def);
     {
       const starImg = pixIcon('star', '#f6b93b', 8);
       const goals = [

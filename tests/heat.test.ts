@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { Plan } from '../src/sim/plan';
 import { Sim } from '../src/sim/sim';
 import { turnOf } from '../src/sim/heat';
-import { LEVELS } from '../src/game/levels';
+import { LEVELS, levelById } from '../src/game/levels';
 import { makeWorld, applySteps, simConfig, SolStep } from '../src/game/level';
 
 function run(id: number, steps: SolStep[]) {
-  const def = LEVELS[id - 1];
+  const def = levelById(id)!;
   const w = makeWorld(def);
   const plan = new Plan();
   if (def.prebuilt) applySteps(w, plan, def, def.prebuilt, true);
@@ -27,7 +27,7 @@ describe('heat log', () => {
   });
 
   it('puts every kg of CO₂ on a road and finds the lost minutes', () => {
-    const s = run(41, LEVELS[40].solution);
+    const s = run(41, levelById(41)!.solution);
     let co2 = 0, lost = 0;
     for (const h of s.heat.edges.values()) { co2 += sum(h.co2Car) + sum(h.co2Bus); lost += sum(h.lost); }
     expect(co2).toBeCloseTo(s.co2, 0);
@@ -37,7 +37,7 @@ describe('heat log', () => {
   });
 
   it('records junction waits with turns, and the worst queue', () => {
-    const def = LEVELS[40];
+    const def = levelById(41)!;
     const s = run(41, def.solution);
     const nodes = [...s.heat.nodes.values()].filter((n) => n.n > 0);
     expect(nodes.length).toBeGreaterThan(0);
@@ -47,9 +47,9 @@ describe('heat log', () => {
   });
 
   it('records car park queues, stop waits, walkers and riders per hop', () => {
-    const s = run(19, LEVELS[18].traps![0]);
+    const s = run(19, levelById(19)!.traps![0]);
     expect([...s.heat.exits.values()].some((e) => e.peak > 0 && e.queue === 0)).toBe(true);
-    const t = run(44, LEVELS[43].solution);
+    const t = run(44, levelById(44)!.solution);
     const st = [...t.heat.stops.values()];
     expect(st.reduce((a, x) => a + x.riders, 0)).toBe(t.people.filter((p) => p.mode === 'transit').reduce((a, p) => a + p.legs.filter((l) => l.k === 'ride').length, 0));
     expect(st.some((x) => x.peak > 0)).toBe(true);
@@ -58,7 +58,7 @@ describe('heat log', () => {
   });
 
   it('keeps the times each person compared when they chose how to travel', () => {
-    const s = run(44, LEVELS[43].solution);
+    const s = run(44, levelById(44)!.solution);
     const walkers = s.people.filter((p) => !p.drives && !p.fan);
     expect(walkers.every((p) => p.seen && p.seen.walk !== undefined)).toBe(true);
     expect(walkers.some((p) => p.seen!.transit !== undefined)).toBe(true);
@@ -70,7 +70,7 @@ describe('heat log', () => {
 describe('heat facts', () => {
   it('lists at most three facts per layer, worst first, with numbers and no advice', async () => {
     const { heatFacts } = await import('../src/game/analysis');
-    for (const [id, steps] of [[41, LEVELS[40].solution], [44, LEVELS[43].traps![1]], [19, LEVELS[18].traps![0]]] as const) {
+    for (const [id, steps] of [[41, levelById(41)!.solution], [44, levelById(44)!.traps![1]], [19, levelById(19)!.traps![0]]] as const) {
       const s = run(id, steps as SolStep[]);
       for (const layer of ['traffic', 'choices', 'carbon'] as const) {
         const f = heatFacts(s, layer);

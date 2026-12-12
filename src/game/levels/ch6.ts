@@ -7,7 +7,7 @@ const L51 = new MapB(40, 18, 51).blob(14, 3, 4, 1.4, 'f').blob(14, 15, 4, 1.4, '
 
 export const CH6: LevelDef[] = [
   {
-    id: 51, chapter: 6, name: 'Pedal Power',
+    id: 51, chapter: 2, name: 'Pedal Power',
     blurb: 'Everyone here drives the short hop home, and the town has an emissions cap. Plenty of them own a bike. Give them a cycleway and they will leave the car.',
     map: L51,
     buildings: [['office', 3, 6.6, 2, 2, 200], ...street('house', 21, 5, 6, 2.8, 9), ...street('house', 21, 13, 6, 2.8, 8)],
@@ -22,14 +22,14 @@ export const CH6: LevelDef[] = [
     carShare: 1, carChoice: true,
     bikeShare: 0.45,
     hints: ['Riders go three times walking pace on a cycleway. They still have to reach it from the door.', 'A rider picks the bike only when it beats the car, queue and all.'],
-    newThings: ['Cycleways: bike owners ride when it is dry'],
+    newThings: ['Cycleways: bike owners ride when it is dry', 'Emission caps: keep CO₂ under the limit'],
     solution: [
       { draw: 'cycle', pts: [[3.5, 6], [18, 6.2], [21, 9], [30, 9]] },
     ],
     traps: [[], [{ draw: 'path', pts: [[3.5, 6], [18, 6.2], [21, 9], [38, 9]] }]],
   },
   {
-    id: 52, chapter: 6, name: 'Dock Life',
+    id: 52, chapter: 2, name: 'Dock Life',
     blurb: 'The road home loops all the way round the lake, and the office car park has one way out. Few people own a bike, but plenty would hire one. Mind the docks: they run dry.',
     map: L52,
     buildings: [['office', 3, 8.6, 2, 2, 180], ...street('house', 30, 7, 3, 2.8, 15), ...street('house', 30, 14, 3, 2.8, 15)],
@@ -64,7 +64,7 @@ export const CH6: LevelDef[] = [
     ]],
   },
   {
-    id: 53, chapter: 6, name: 'Cheap Rides',
+    id: 53, chapter: 2, name: 'Cheap Rides',
     blurb: 'Same long way round by road, and a tighter cap. Docks alone will not do it this time: only a few people here would think of hiring a bike. The city can change their minds, for a price.',
     map: L53,
     buildings: [['office', 3, 8.6, 2, 2, 200], ...street('house', 30, 7, 3, 2.8, 17), ...street('house', 30, 14, 3, 2.8, 16)],

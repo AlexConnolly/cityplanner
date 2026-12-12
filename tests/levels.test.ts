@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LEVELS } from '../src/game/levels';
+import { LEVELS, CHAPTERS } from '../src/game/levels';
 import { LevelDef, makeWorld, applySteps, simConfig, evaluate, levelCost, treesCut, SolStep } from '../src/game/level';
 import { Plan } from '../src/sim/plan';
 import { Sim } from '../src/sim/sim';
@@ -22,8 +22,10 @@ function run(def: LevelDef, steps: SolStep[]) {
 const TOOL_OF: Record<string, string> = { road: 'road', highway: 'highway', rail: 'rail', intercity: 'intercity', path: 'path', cycle: 'cycle', dock: 'dock', solar: 'solar', wind: 'wind', bus: 'bus', station: 'station', pier: 'pier', airport: 'airport' };
 
 describe('level catalogue', () => {
-  it('has unique sequential ids', () => {
-    LEVELS.forEach((l, i) => expect(l.id).toBe(i + 1));
+  it('has unique ids and plays each chapter in one run, in chapter order', () => {
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(LEVELS.length);
+    LEVELS.forEach((l, i) => i && expect(l.chapter).toBeGreaterThanOrEqual(LEVELS[i - 1].chapter));
+    expect([...new Set(LEVELS.map((l) => l.chapter))]).toEqual(CHAPTERS.map((c) => c.id));
   });
 
   it('never lets lines tunnel through mountains', () => {

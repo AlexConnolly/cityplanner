@@ -1,4 +1,5 @@
 import { PlanJSON } from './level';
+import { LEVELS } from './levels';
 
 export interface LevelProgress {
   stars: number;
@@ -61,10 +62,11 @@ export function totalStars() {
   return Object.values(save.levels).reduce((s, p) => s + p.stars, 0);
 }
 
-/** A level is open once one of the two before it is cleared (you may skip one). */
+/** A level is open once one of the two before it in play order is cleared (you may skip one). */
 export function unlocked(id: number) {
-  if (id <= 2) return true;
-  return !!(save.levels[id - 1]?.done || save.levels[id - 2]?.done);
+  const i = LEVELS.findIndex((l) => l.id === id);
+  if (i < 2) return true;
+  return !!(save.levels[LEVELS[i - 1].id]?.done || save.levels[LEVELS[i - 2].id]?.done);
 }
 
 export const RANKS: [number, string][] = [

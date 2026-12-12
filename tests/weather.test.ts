@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Plan } from '../src/sim/plan';
 import { Sim, weatherAt } from '../src/sim/sim';
-import { LEVELS } from '../src/game/levels';
+import { LEVELS, levelById } from '../src/game/levels';
 import { makeWorld, applySteps, simConfig } from '../src/game/level';
 
 describe('weather timeline', () => {
@@ -15,7 +15,7 @@ describe('weather timeline', () => {
   });
 
   it('Storm Coast starts dry and turns wet mid-run: walkers and cars slow down', () => {
-    const def = LEVELS[36];
+    const def = levelById(37)!;
     expect(def.forecast?.length).toBeGreaterThan(1);
     const w = makeWorld(def);
     const plan = new Plan();

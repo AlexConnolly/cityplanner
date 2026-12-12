@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Plan } from '../src/sim/plan';
 import { roadJoins, commuters, driverCounts } from '../src/sim/sim';
-import { LEVELS } from '../src/game/levels';
+import { LEVELS, levelById } from '../src/game/levels';
 import { makeWorld as levelWorld, applySteps, joinShare, simConfig } from '../src/game/level';
 import { makeWorld, office, house, draw } from './helpers';
 
@@ -65,7 +65,7 @@ describe('road join points', () => {
   });
 
   it('level 2 reference solution joins more buildings than an empty build', () => {
-    const def = LEVELS[1];
+    const def = levelById(2)!;
     const world = levelWorld(def);
     const plan = new Plan();
     const drivers = driverCounts(commuters(world, simConfig(def)));

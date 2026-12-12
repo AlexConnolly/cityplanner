@@ -12,6 +12,7 @@ import { LevelDef, ToolId, makeWorld, rulesOf, simConfig, VEHICLE_COST, NUMBERED
 export type { RunResult };
 import { sfx } from '../audio';
 import { PIX } from '../ui/icons';
+import { levelNum, levelById } from './levels';
 import { clamp, fmtTime } from '../util';
 import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, Mood, nearGlows } from './analysis';
 
@@ -656,7 +657,7 @@ export class Game {
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.shiftKey ? this.redo() : this.undo(); e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && k === 'y') { this.redo(); e.preventDefault(); return; }
-    if (k === 'h' && this.phase === 'run' && this.def.id >= HEAT_LIVE_LEVEL) { this.heatLive = !this.heatLive; sfx('toggle'); this.hooks.changed(); return; }
+    if (k === 'h' && this.phase === 'run' && levelNum(this.def) >= levelNum(levelById(HEAT_LIVE_LEVEL)!)) { this.heatLive = !this.heatLive; sfx('toggle'); this.hooks.changed(); return; }
     this.keys.add(k);
     if (k === 'escape') { if (this.anchor || this.lineDraft || this.stroke) { this.cancelDraft(); return; } }
     if (k === 'enter' && this.lineDraft) { this.finishLine(); return; }
@@ -1455,6 +1456,7 @@ export class Game {
 }
 
 const CAUSE_COL = ['#b63b33', '#e7a91e'];
+/** Id of the level that brings in the live traffic heatmap (H); later levels in play order keep it. */
 export const HEAT_LIVE_LEVEL = 21;
 export const HEAT_COL = ['#4fc36b', '#f2c14e', '#f08a3c', '#e0443a'];
 export const MOODS: Mood[] = ['switched', 'near', 'far', 'none'];

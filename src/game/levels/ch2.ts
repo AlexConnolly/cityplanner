@@ -19,7 +19,7 @@ const L20 = (() => {
 
 export const CH2: LevelDef[] = [
   {
-    id: 11, chapter: 2, name: 'All Aboard',
+    id: 11, chapter: 3, name: 'All Aboard',
     blurb: 'The new estate is a long way out and almost nobody owns a car. The road is already there. Put buses on it.',
     map: L11,
     buildings: [['office', 3, 7, 2, 2, 40], ...street('house', 35, 9, 4, 2.2, 5)],
@@ -37,7 +37,7 @@ export const CH2: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 12, chapter: 2, name: 'Every Stop',
+    id: 12, chapter: 3, name: 'Every Stop',
     blurb: 'Three hamlets sit along the old lane. Walkers can manage the first one. A single bus line can call at the rest.',
     map: L12,
     buildings: [['office', 3, 9, 2, 2, 60], ...street('house', 12, 11, 2, 2.2, 5), ...street('house', 23, 9.5, 2, 2.2, 6), ...street('house', 33, 11, 3, 2.2, 5)],
@@ -55,7 +55,7 @@ export const CH2: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 13, chapter: 2, name: 'Two Lanes Better',
+    id: 13, chapter: 3, name: 'Two Lanes Better',
     blurb: 'Two office towers, one big estate and a long drive between. Highways have two lanes each way and fast traffic.',
     map: L13,
     buildings: [['office', 2, 3, 2, 2, 160], ['office', 2, 12, 2, 2, 160], ...street('apartment', 36, 4.5, 3, 3, 27, 2, 2), ...street('apartment', 36, 13, 3, 3, 27, 2, 2)],
@@ -81,7 +81,7 @@ export const CH2: LevelDef[] = [
     ]],
   },
   {
-    id: 14, chapter: 2, name: 'Every Ten Minutes',
+    id: 14, chapter: 3, name: 'Every Ten Minutes',
     blurb: 'Two hundred and forty people, no cars and only one bus line allowed. One bus will never keep up.',
     map: L14,
     buildings: [['office', 3, 6, 2, 2, 240], ...street('apartment', 30, 8, 4, 2.6, 30, 2, 2)],
@@ -104,7 +104,7 @@ export const CH2: LevelDef[] = [
     ]],
   },
   {
-    id: 15, chapter: 2, name: 'Bus Only',
+    id: 15, chapter: 3, name: 'Bus Only',
     blurb: 'The old town square has banned cars. Most people own one, but they cannot drive to work in a place cars may not enter.',
     map: L15,
     zones: [{ rule: 'noCars', x0: 1, y0: 4, x1: 13, y1: 16 }],
@@ -132,7 +132,7 @@ export const CH2: LevelDef[] = [
     ]],
   },
   {
-    id: 16, chapter: 2, name: 'Bridge Works',
+    id: 16, chapter: 3, name: 'Bridge Works',
     blurb: 'Engineers close the only bridge at 5:20 for repairs. Anyone who leaves late will find it shut. Give the town a second way across.',
     map: L16,
     zones: [{ rule: 'closure', x0: 20, y0: 7, x1: 26, y1: 11, from: 20, to: 999 }],
@@ -149,7 +149,7 @@ export const CH2: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 17, chapter: 2, name: 'Coach Service',
+    id: 17, chapter: 3, name: 'Coach Service',
     blurb: 'The county built a highway between the towns. Buses can use it too, and they fly along with the cars.',
     map: L17,
     buildings: [['office', 3, 4, 2, 2, 100], ['office', 3, 12, 2, 2, 100], ...street('apartment', 40, 5, 3, 2.6, 18, 2, 2), ...street('apartment', 40, 13, 3, 2.6, 16, 2, 2)],
@@ -181,7 +181,7 @@ export const CH2: LevelDef[] = [
     ]],
   },
   {
-    id: 18, chapter: 2, name: 'Two Doors',
+    id: 18, chapter: 3, name: 'Two Doors',
     blurb: 'The new head office has doors on every side. Two hundred and thirty people drive home, and a car park only empties as fast as the road outside lets it.',
     map: L18,
     buildings: [['office', 4, 7, 2, 2, 230], ...street('apartment', 34.5, 4.4, 4, 2.6, 15, 2, 2), ...street('apartment', 34.5, 11.6, 4, 2.6, 15, 2, 2)],
@@ -215,7 +215,7 @@ export const CH2: LevelDef[] = [
     trapWhy: ['jam', 'jam'],
   },
   {
-    id: 19, chapter: 2, name: 'Concert Night',
+    id: 19, chapter: 3, name: 'Concert Night',
     blurb: 'The show at the arena starts at 6:00. Seventy-five fans drive in from the suburbs while everyone else drives home. Where the two meet, somebody waits.',
     map: L19,
     buildings: [['office', 2, 5, 2, 2, 85], ['office', 2, 9.4, 2, 2, 85], ['arena', 16, 13, 4, 3, 0], ...street('house', 26, 8.2, 6, 2.6, 10, 1, 1, 'bottom')],
@@ -238,7 +238,7 @@ export const CH2: LevelDef[] = [
     trapWhy: ['jam'],
   },
   {
-    id: 20, chapter: 2, name: 'Suburbia',
+    id: 20, chapter: 3, name: 'Suburbia',
     blurb: 'Three offices, three suburbs, a river and a lake. This is a real town now. Build it your way.',
     map: L20,
     buildings: [

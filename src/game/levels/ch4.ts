@@ -48,7 +48,7 @@ const L40 = (() => {
 
 export const CH4: LevelDef[] = [
   {
-    id: 31, chapter: 4, name: 'First Ferry',
+    id: 31, chapter: 5, name: 'First Ferry',
     blurb: 'The office is on one side of the bay, everyone lives on the other. No bridge, no problem: piers and a ferry.',
     map: L31,
     buildings: [['office', 11, 7, 2, 2, 102], ...street('apartment', 30, 9, 3, 3, 17, 2, 2)],
@@ -65,7 +65,7 @@ export const CH4: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 32, chapter: 4, name: 'Bridge or Boat',
+    id: 32, chapter: 5, name: 'Bridge or Boat',
     blurb: 'A wide estuary, and nobody here drives. A bridge would carry walkers, but bridges over water cost three times as much. Ferries are cheap, if a little slow.',
     map: L32,
     buildings: [['office', 11, 8, 2, 2, 160], ...street('house', 35, 7, 5, 2.4, 8), ...street('house', 35, 13, 5, 2.4, 8)],
@@ -82,7 +82,7 @@ export const CH4: LevelDef[] = [
     traps: [[], [{ draw: 'road', pts: [[12, 10.6], [47, 10.3]] }]],
   },
   {
-    id: 33, chapter: 4, name: 'Island Hopping',
+    id: 33, chapter: 5, name: 'Island Hopping',
     blurb: 'Two little islands, one ferry company. One line must call at both.',
     map: L33,
     buildings: [['office', 5, 10, 2, 2, 140], ...street('apartment', 21.5, 8.5, 2, 3, 16, 2, 2), ...street('apartment', 37, 14.5, 2, 3, 19, 2, 2)],
@@ -100,7 +100,7 @@ export const CH4: LevelDef[] = [
     traps: [[]],
   },
 {
-    id: 34, chapter: 4, name: 'Old Forest',
+    id: 34, chapter: 5, name: 'Old Forest',
     blurb: 'An ancient wood stands between the office and the village. The council will let you fell a handful of trees, no more.',
     map: L34,
     buildings: [['office', 4, 9, 2, 2, 140], ...street('house', 33, 9, 5, 2.4, 7), ...street('house', 33, 15, 5, 2.4, 7)],
@@ -134,7 +134,7 @@ export const CH4: LevelDef[] = [
     ]],
   },
   {
-    id: 35, chapter: 4, name: 'Harbour Mouth',
+    id: 35, chapter: 5, name: 'Harbour Mouth',
     blurb: 'Tall ships use the harbour, so nothing can be built across it. Upstream the river is narrow, but it is a long way round.',
     map: L35,
     zones: [{ rule: 'noBuild', x0: 15, y0: 12, x1: 37, y1: 22 }],
@@ -157,7 +157,7 @@ export const CH4: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 36, chapter: 4, name: 'Car-free Island',
+    id: 36, chapter: 5, name: 'Car-free Island',
     blurb: 'The islanders banned cars years ago. They still need to get home from work on the mainland.',
     map: L36,
     zones: [{ rule: 'noCars', x0: 24, y0: 1, x1: 46, y1: 21 }],
@@ -178,7 +178,7 @@ export const CH4: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 37, chapter: 4, name: 'Storm Coast',
+    id: 37, chapter: 5, name: 'Storm Coast',
     blurb: 'A storm is rolling in off the sea, and the harbour arena has a show at 6:10. Workers ferry home across the bay while a hundred and fifty fans ferry the other way. Once the rain starts, nobody wants to walk far.',
     map: L37,
     forecast: [[0, 'clear'], [30, 'rain']],
@@ -224,7 +224,7 @@ export const CH4: LevelDef[] = [
     trapWhy: ['stop'],
   },
   {
-    id: 38, chapter: 4, name: 'Lifting Bridge',
+    id: 38, chapter: 5, name: 'Lifting Bridge',
     blurb: 'A tall ship comes up the river at quarter past five and the bridge lifts to let it through. It will not come down for a long time.',
     map: L38,
     zones: [
@@ -247,7 +247,7 @@ export const CH4: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 39, chapter: 4, name: 'Archipelago',
+    id: 39, chapter: 5, name: 'Archipelago',
     blurb: 'Three islands, one office, and the ferry company can only run two routes.',
     map: L39,
     buildings: [['office', 3, 12, 2, 2, 204], ...street('apartment', 20.5, 5.5, 2, 3, 17, 2, 1.5), ...street('apartment', 38, 10.5, 2, 3, 17, 2, 1.5), ...street('apartment', 25, 20.5, 2, 3, 17, 2, 1.5)],
@@ -267,7 +267,7 @@ export const CH4: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 40, chapter: 4, name: 'Coastal Capital',
+    id: 40, chapter: 5, name: 'Coastal Capital',
     blurb: 'The capital wraps around a bay: suburbs to the south, an island quarter across the water and an old forest in the middle. Everything you have learned, all at once.',
     map: L40,
     maxTrees: 10,

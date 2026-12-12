@@ -54,7 +54,7 @@ const L50 = (() => {
 
 export const CH5: LevelDef[] = [
   {
-    id: 41, chapter: 5, name: 'Gridlock',
+    id: 41, chapter: 6, name: 'Gridlock',
     blurb: 'Four office towers, nearly five hundred people and most of them drive. One road will not do. One road will not even come close.',
     map: L41,
     buildings: [
@@ -105,7 +105,7 @@ export const CH5: LevelDef[] = [
     ]],
   },
   {
-    id: 42, chapter: 5, name: 'Intercity',
+    id: 42, chapter: 6, name: 'Intercity',
     blurb: 'The new business park is a long way from town. You may run a single train. Make it a fast one.',
     map: L42,
     buildings: [['office', 4, 5.6, 2, 2, 240], ['office', 4, 12.6, 2, 2, 240], ...street('apartment', 50, 6.5, 4, 3, 30, 2, 2), ...street('apartment', 50, 14, 4, 3, 30, 2, 2)],
@@ -132,7 +132,7 @@ export const CH5: LevelDef[] = [
     ]],
   },
   {
-    id: 43, chapter: 5, name: 'Fly Me Home',
+    id: 43, chapter: 6, name: 'Fly Me Home',
     blurb: 'The village is behind a wall of mountains that no road or railway can cross. There is one way left: up.',
     map: L43,
     buildings: [['office', 5, 9, 2, 2, 180], ...street('house', 46, 8, 6, 2.4, 8), ...street('house', 46, 14, 6, 2.4, 7)],
@@ -149,7 +149,7 @@ export const CH5: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 44, chapter: 5, name: 'Twin Cities',
+    id: 44, chapter: 6, name: 'Twin Cities',
     blurb: 'Two towns face each other across the river. Each has an office, each has homes, and half the people work on the wrong side.',
     map: L44,
     buildings: [['office', 3.2, 5, 2, 2, 160], ['office', 54.8, 5, 2, 2, 160], ...street('apartment', 3, 19, 4, 3, 20, 2, 2), ...street('apartment', 45, 19, 4, 3, 20, 2, 2), ['arena', 22, 15, 4, 3, 0]],
@@ -190,7 +190,7 @@ export const CH5: LevelDef[] = [
     ]],
   },
   {
-    id: 45, chapter: 5, name: 'Eco Capital',
+    id: 45, chapter: 6, name: 'Eco Capital',
     blurb: 'The capital has promised clean air and untouched woods. Everybody owns a car. Make them not want it.',
     map: L45,
     maxCo2: 9000,
@@ -220,7 +220,7 @@ export const CH5: LevelDef[] = [
     traps: [[]],
   },
 {
-    id: 46, chapter: 5, name: 'Car-free City',
+    id: 46, chapter: 6, name: 'Car-free City',
     blurb: 'The old town has gone car free, and the arena by the old gate has a show at 6:00. Four hundred workers ride out to the suburbs while a hundred and fifty fans ride in.',
     map: L46,
     zones: [{ rule: 'noCars', x0: 2, y0: 3, x1: 15, y1: 23 }],
@@ -292,7 +292,7 @@ export const CH5: LevelDef[] = [
     trapWhy: ['long', 'stop'],
   },
   {
-    id: 47, chapter: 5, name: 'Flyover',
+    id: 47, chapter: 6, name: 'Flyover',
     blurb: 'Two business parks in two valleys, and one crossroads where the valleys meet. Everyone wants to go straight on.',
     map: L47,
     buildings: [
@@ -320,7 +320,7 @@ export const CH5: LevelDef[] = [
     trapWhy: ['junction'],
   },
   {
-    id: 48, chapter: 5, name: 'Stormy Rush',
+    id: 48, chapter: 6, name: 'Stormy Rush',
     blurb: 'Snow, a cup final and roadworks on the main bridge, all on the same evening. Of course.',
     map: L48,
     weather: 'snow',
@@ -345,7 +345,7 @@ export const CH5: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 49, chapter: 5, name: 'Mountain Metro',
+    id: 49, chapter: 6, name: 'Mountain Metro',
     blurb: 'Three valleys, two ridges, two gaps that refuse to line up, and a rail budget with nothing to spare.',
     map: L49,
     limits: { tiles: { rail: 64 } },
@@ -365,7 +365,7 @@ export const CH5: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 50, chapter: 5, name: 'Grand Finale',
+    id: 50, chapter: 6, name: 'Grand Finale',
     blurb: 'The whole region in one rush hour: a river city, a harbour island, a mountain town and the suburbs beyond. Bring everything.',
     map: L50,
     zones: [{ rule: 'nature', x0: 25, y0: 1, x1: 35, y1: 8 }],

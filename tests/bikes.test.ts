@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Plan } from '../src/sim/plan';
 import { Sim, DOCK_BIKES } from '../src/sim/sim';
-import { LEVELS } from '../src/game/levels';
+import { LEVELS, levelById } from '../src/game/levels';
 import { makeWorld, applySteps, simConfig, LevelDef, SolStep } from '../src/game/level';
 
 function sim(def: LevelDef, steps: SolStep[], patch: Partial<LevelDef> = {}) {
@@ -12,7 +12,7 @@ function sim(def: LevelDef, steps: SolStep[], patch: Partial<LevelDef> = {}) {
   applySteps(w, plan, d, steps);
   return new Sim(w, plan, simConfig(d));
 }
-const L51 = LEVELS[50], L52 = LEVELS[51];
+const L51 = levelById(51)!, L52 = levelById(52)!;
 
 describe('bikes', () => {
   it('owners ride a cycleway home and make no CO₂ doing it', () => {
