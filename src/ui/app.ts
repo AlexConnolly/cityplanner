@@ -19,22 +19,22 @@ type Screen = 'menu' | 'picker' | 'game';
 const LINE_MODES: [ToolId, string][] = [['bus', 'bus'], ['station', 'train'], ['pier', 'ferry'], ['airport', 'plane']];
 const LINE_ICON: Record<LineMode, string> = { bus: 'bus', train: 'train', intercity: 'train', ferry: 'ferry', air: 'plane' };
 
-const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; desc: string }> = {
-  road: { name: 'Road', icon: 'road', key: '', desc: 'Two-lane street. Cars and buses. People can cross it.' },
-  highway: { name: 'Highway', icon: 'highway', key: '', desc: 'Fast, two lanes each way. People cannot cross it.' },
-  rail: { name: 'Rail', icon: 'rail', key: '', desc: 'Double track for trains. Must cross roads by bridge.' },
-  intercity: { name: 'Intercity', icon: 'ictrack', key: '', desc: 'Fast track. A train line that runs only on intercity track gets intercity trains: much faster, 260 seats. Joins normal rail.' },
-  path: { name: 'Path', icon: 'path', key: '', desc: 'Footpath. People walk faster on it. Cheap and green.' },
-  cycle: { name: 'Cycleway', icon: 'cycle', key: '', desc: 'Bike lane. Riders go 3× walking pace, but not in rain. People can walk on it too.' },
-  solar: { name: 'Solar farm', icon: 'solar', key: '', desc: 'Offsets 600 kg of CO₂ per rush hour. Needs a clear 3×2 area.' },
-  wind: { name: 'Wind turbine', icon: 'wind', key: '', desc: 'Offsets 1,200 kg of CO₂ per rush hour. Only on windy ground: the coast or a ridge.' },
-  dock: { name: 'Bike dock', icon: 'dock', key: '', desc: 'Place on a ground cycleway. Holds 10 hire bikes. People ride from a dock near work to one near home.' },
-  bus: { name: 'Bus stop', icon: 'bus', key: '', desc: 'Place on a ground road. Connect stops with the Lines tool.' },
-  station: { name: 'Station', icon: 'station', key: '', desc: 'Place on a straight, level rail line.' },
-  pier: { name: 'Pier', icon: 'pier', key: '', desc: 'Place on the shore. Ferries sail between piers.' },
-  airport: { name: 'Airport', icon: 'airport', key: '', desc: 'Needs a clear 3×2 area. Planes fly between airports.' },
-  line: { name: 'Lines', icon: 'line', key: 'L', desc: 'Click stops in order to make a line.<br>A bus, train, boat or plane then runs between them.<br>Add more vehicles in the Lines panel.' },
-  erase: { name: 'Erase', icon: 'erase', key: 'X', desc: 'Drag to remove. Right-drag erases with any tool.' },
+const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; short: string; desc: string }> = {
+  road: { name: 'Road', icon: 'road', key: '', short: 'cars and buses', desc: 'Two-lane street. Cars and buses. People can cross it.' },
+  highway: { name: 'Highway', icon: 'highway', key: '', short: 'fast; people cannot cross', desc: 'Fast, two lanes each way. People cannot cross it.' },
+  rail: { name: 'Rail', icon: 'rail', key: '', short: 'normal trains', desc: 'Double track for trains. Must cross roads by bridge.' },
+  intercity: { name: 'Intercity', icon: 'ictrack', key: '', short: 'fast trains', desc: 'Fast track. A train line that runs only on intercity track gets intercity trains: much faster, 260 seats. Joins normal rail.' },
+  path: { name: 'Path', icon: 'path', key: '', short: 'faster walking', desc: 'Footpath. People walk faster on it. Cheap and green.' },
+  cycle: { name: 'Cycleway', icon: 'cycle', key: '', short: 'bikes go 3× walking pace', desc: 'Bike lane. Riders go 3× walking pace, but not in rain. People can walk on it too.' },
+  solar: { name: 'Solar farm', icon: 'solar', key: '', short: 'cancels 600 kg CO₂', desc: 'Offsets 600 kg of CO₂ per rush hour. Needs a clear 3×2 area.' },
+  wind: { name: 'Wind turbine', icon: 'wind', key: '', short: 'cancels 1,200 kg CO₂; windy ground', desc: 'Offsets 1,200 kg of CO₂ per rush hour. Only on windy ground: the coast or a ridge.' },
+  dock: { name: 'Bike dock', icon: 'dock', key: '', short: '10 hire bikes', desc: 'Place on a ground cycleway. Holds 10 hire bikes. People ride from a dock near work to one near home.' },
+  bus: { name: 'Bus stop', icon: 'bus', key: '', short: 'on a ground road', desc: 'Place on a ground road. Connect stops with the Lines tool.' },
+  station: { name: 'Station', icon: 'station', key: '', short: 'on straight, level rail', desc: 'Place on a straight, level rail line.' },
+  pier: { name: 'Pier', icon: 'pier', key: '', short: 'on the shore', desc: 'Place on the shore. Ferries sail between piers.' },
+  airport: { name: 'Airport', icon: 'airport', key: '', short: 'clear 3×2 area', desc: 'Needs a clear 3×2 area. Planes fly between airports.' },
+  line: { name: 'Lines', icon: 'line', key: 'L', short: '', desc: 'Click stops in order to make a line.<br>A bus, train, boat or plane then runs between them.<br>Add more vehicles in the Lines panel.' },
+  erase: { name: 'Erase', icon: 'erase', key: 'X', short: '', desc: 'Drag to remove. Right-drag erases with any tool.' },
 };
 
 export class App {
@@ -43,6 +43,9 @@ export class App {
   game: Game | null = null;
   demo: Game | null = null;
   screen: Screen = 'menu';
+  /** Toolbar category whose list is open, and the tool last picked in each. */
+  private openGroup: string | null = null;
+  private lastTool: Record<string, ToolId> = {};
   ui: HTMLElement;
   tipEl: HTMLElement;
   toasts: HTMLElement;
@@ -131,7 +134,7 @@ export class App {
   private bindInput() {
     const c = this.canvas;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
-    c.addEventListener('pointerdown', (e) => { if (this.game && !this.modalOpen) { c.setPointerCapture(e.pointerId); this.game.pointerDown(e); } });
+    c.addEventListener('pointerdown', (e) => { if (this.openGroup) { this.openGroup = null; if (this.game) this.renderToolbar(); } if (this.game && !this.modalOpen) { c.setPointerCapture(e.pointerId); this.game.pointerDown(e); } });
     c.addEventListener('pointermove', (e) => { if (this.game) { this.game.mouse.inside = true; if (!this.modalOpen) this.game.pointerMove(e); } });
     c.addEventListener('pointerup', (e) => { if (this.game && !this.modalOpen) this.game.pointerUp(e); });
     c.addEventListener('pointerleave', () => { if (this.game) { this.game.mouse.inside = false; this.tip(0, 0, null); } });
@@ -143,6 +146,7 @@ export class App {
         return;
       }
       if (!this.game) return;
+      if (e.key === 'Escape' && this.openGroup) { this.openGroup = null; this.renderToolbar(); return; }
       if (e.key === ' ' && !e.repeat) {
         e.preventDefault();
         if (this.game.phase === 'build') this.tryStart();
@@ -417,24 +421,35 @@ export class App {
     if (!tb) return;
     if (g.phase !== 'build') { tb.innerHTML = ''; return; }
     const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => g.def.tools.includes(t));
+    const keyOf = new Map<ToolId, string>();
     let num = 0;
-    const button = (t: ToolId) => {
-      const info = TOOL_INFO[t];
-      const key = info.key || String(++num);
-      const price = STOP_COST[t as keyof typeof STOP_COST] ?? (BASE_COST as any)[t];
-      const modes = t === 'line' ? LINE_MODES.filter(([stop]) => tools.includes(stop)).map(([, icon]) => pixImg(icon, '#5b6b84', 1)).join('') : '';
-      const tipHtml = `<b>${info.name} <span style="opacity:.6">· ${key}</span></b><div class="sub">${info.desc}${price ? ` · ${fmtMoney(price)}${BASE_COST[t as keyof typeof BASE_COST] ? ' per tile' : ''}` : ''}</div>`;
-      return `<button class="tool ${g.tool === t ? 'active' : ''}" data-t="${t}" data-tip="${tipHtml.replace(/"/g, '&quot;')}"><span class="key">${key}</span><img src="${toolIcon(info.icon, 2)}"><span class="name">${info.name}</span>${modes ? `<span class="modes">${modes}</span>` : ''}</button>`;
+    for (const t of tools) keyOf.set(t, TOOL_INFO[t].key || String(++num));
+    const price = (t: ToolId) => {
+      const p = STOP_COST[t as keyof typeof STOP_COST] ?? BASE_COST[t as keyof typeof BASE_COST];
+      return p ? `${fmtMoney(p)}${BASE_COST[t as keyof typeof BASE_COST] ? ' a tile' : ''}` : '';
     };
-    const html = TOOL_GROUPS.map((gr) => {
+    const plain = (t: ToolId) => {
+      const info = TOOL_INFO[t];
+      const modes = t === 'line' ? LINE_MODES.filter(([stop]) => tools.includes(stop)).map(([, icon]) => pixImg(icon, '#5b6b84', 1)).join('') : '';
+      const tipHtml = `<b>${info.name} <span style="opacity:.6">· ${keyOf.get(t)}</span></b><div class="sub">${info.desc}</div>`;
+      return `<button class="tool ${g.tool === t ? 'active' : ''}" data-t="${t}" data-tip="${tipHtml.replace(/"/g, '&quot;')}"><span class="key">${keyOf.get(t)}</span><img src="${toolIcon(info.icon, 2)}"><span class="name">${info.name}</span>${modes ? `<span class="modes">${modes}</span>` : ''}</button>`;
+    };
+    const cats = TOOL_GROUPS.filter((gr) => gr.label !== 'Tools').map((gr) => {
       const ts = gr.tools.filter((t) => tools.includes(t));
       if (!ts.length) return '';
-      const label = gr.label === 'Walk & bike' && !ts.some((t) => t !== 'path') ? 'Walk' : gr.label;
-      return `<div class="panel tools tgroup"><span class="glabel" style="background:${gr.col}">${label}</span>${ts.map(button).join('')}</div>`;
+      if (ts.includes(g.tool)) this.lastTool[gr.label] = g.tool;
+      const shown = ts.includes(this.lastTool[gr.label]) ? this.lastTool[gr.label] : ts[0];
+      const label = gr.label === 'Walk & bike' && ts.length === 1 ? 'Walk' : gr.label;
+      const open = this.openGroup === gr.label && ts.length > 1;
+      const list = open ? `<div class="flyout"><div class="fl-h" style="color:${gr.col}">${label}</div>${ts.map((t) => `<button class="fl-row ${g.tool === t ? 'on' : ''}" data-t="${t}"><span class="fl-ic"><img src="${toolIcon(TOOL_INFO[t].icon, 2)}"></span><span class="fl-t"><b>${TOOL_INFO[t].name}</b><span>${[price(t), TOOL_INFO[t].short].filter(Boolean).join(' · ')}</span></span><span class="fl-k">${keyOf.get(t)}</span></button>`).join('')}</div>` : '';
+      return `<div class="cat-wrap">${list}<button class="tool cat ${ts.includes(g.tool) ? 'active' : ''} ${open ? 'open' : ''}" data-cat="${gr.label}" ${ts.length === 1 ? `data-t="${ts[0]}"` : ''}>${ts.length > 1 ? '<span class="more">▲</span>' : `<span class="key">${keyOf.get(ts[0])}</span>`}<img src="${toolIcon(TOOL_INFO[shown].icon, 2)}"><span class="name">${label === 'Clean power' ? 'Power' : label}</span><span class="cbar" style="background:${gr.col}"></span></button></div>`;
     }).join('');
+    const rest = (['line', 'erase'] as ToolId[]).filter((t) => tools.includes(t)).map(plain).join('');
+    const html = `<div class="panel tools cats">${cats}</div>${rest ? `<div class="panel tools">${rest}</div>` : ''}`;
     const raised = g.def.features?.includes('raised');
     tb.innerHTML = `${raised ? `<div class="panel level-toggle"><button class="${g.raised ? '' : 'on'}" data-l="0">Ground</button><button class="${g.raised ? 'on' : ''}" data-l="1">Raised</button><div class="hint">Q to switch</div></div>` : ''}${html}`;
-    tb.querySelectorAll('.tool').forEach((b) => b.addEventListener('click', () => g.setTool((b as HTMLElement).dataset.t as ToolId)));
+    tb.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => b.addEventListener('click', () => { this.openGroup = null; g.setTool(b.dataset.t as ToolId); this.renderToolbar(); }));
+    tb.querySelectorAll<HTMLElement>('.cat:not([data-t])').forEach((b) => b.addEventListener('click', () => { this.openGroup = this.openGroup === b.dataset.cat ? null : b.dataset.cat!; sfx('click'); this.renderToolbar(); }));
     tb.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { if ((+(b as HTMLElement).dataset.l! === 1) !== g.raised) g.toggleRaised(); }));
     tb.querySelectorAll('button').forEach((b) => b.addEventListener('mouseenter', () => sfx('hover')));
     tb.querySelectorAll<HTMLElement>('[data-tip]').forEach((b) => {

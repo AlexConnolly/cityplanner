@@ -107,8 +107,24 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 @media (max-width: 1500px) { .tool { width: 66px; } .tool img { max-width: 60px; } }
 @media (max-width: 1250px) { .tool { width: 58px; } .tool .name { font-size: 11px; } }
 .tools { display: flex; gap: 6px; padding: 8px; align-items: flex-end; }
-.tgroup { position: relative; gap: 4px; padding: 12px 6px 6px; }
-.tgroup .glabel { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); padding: 2px 10px; border-radius: 999px; border: 2px solid var(--ink); color: #fff; font-weight: 900; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.cats { padding: 8px 8px 10px; }
+.cat-wrap { position: relative; }
+.tool.cat .more { position: absolute; top: 5px; right: 8px; font-size: 9px; color: #9a8a70; }
+.tool.cat .cbar { position: absolute; bottom: 1px; left: 24px; right: 24px; height: 4px; border-radius: 2px; }
+.tool.cat.open { background: #fff; }
+.flyout { position: absolute; bottom: calc(100% + 22px); left: 50%; transform: translateX(-50%); width: 330px; background: var(--paper); border-radius: var(--r); padding: 8px; display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow); animation: fly-in 120ms ease-out; z-index: 5; }
+.flyout::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -10px; border: 10px solid transparent; border-top: 12px solid var(--paper); border-bottom: 0; }
+.flyout .fl-h { padding: 2px 8px 4px; font-weight: 900; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.fl-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; border: 0; background: none; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.fl-row:hover { background: var(--paper-2); }
+.fl-row.on { background: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.fl-ic { width: 62px; height: 46px; display: flex; align-items: center; justify-content: center; }
+.fl-ic img { image-rendering: pixelated; max-width: 60px; max-height: 44px; }
+.fl-t { flex: 1; display: flex; flex-direction: column; }
+.fl-t b { font-weight: 900; font-size: 15px; }
+.fl-t span { font-weight: 700; font-size: 12px; color: var(--ink-soft); }
+.fl-k { min-width: 22px; height: 22px; border-radius: 6px; background: var(--paper-2); font-weight: 900; font-size: 12px; display: flex; align-items: center; justify-content: center; color: var(--ink-soft); }
+@keyframes fly-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 .tool {
   width: 76px; height: 82px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 4px 2px 6px;
   position: relative; transition: transform 90ms, background 120ms;
