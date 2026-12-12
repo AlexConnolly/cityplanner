@@ -3,6 +3,7 @@ import { MapB, street } from './mapgen';
 
 const L52 = new MapB(42, 20, 52).blob(20, 10, 5, 4.5, '~').blob(10, 17, 3, 1.3, 'f').blob(32, 2.5, 3, 1.2, ',').rows();
 const L53 = new MapB(42, 20, 53).blob(20, 15.5, 6, 2.5, 'f').blob(20, 5, 5, 2, ',').blob(33, 17.5, 3, 1.2, 'f').rows();
+const L55 = new MapB(60, 20, 55).blob(30, 3.5, 6, 2, '~').blob(16, 14, 4, 1.6, 'f').blob(44, 14, 4, 1.6, 'f').rows();
 const L51 = new MapB(40, 18, 51).blob(14, 3, 4, 1.4, 'f').blob(14, 15, 4, 1.4, ',').blob(30, 9, 2.5, 1, ',').rows();
 
 export const CH6: LevelDef[] = [
@@ -27,6 +28,31 @@ export const CH6: LevelDef[] = [
       { draw: 'cycle', pts: [[3.5, 6], [18, 6.2], [21, 9], [30, 9]] },
     ],
     traps: [[], [{ draw: 'path', pts: [[3.5, 6], [18, 6.2], [21, 9], [38, 9]] }]],
+  },
+  {
+    id: 55, chapter: 2, name: 'Two Ways Home',
+    blurb: 'The office sits between two estates, and the only road goes the long way round to both. Half the town lives each side.',
+    map: L55,
+    buildings: [['office', 29, 8, 2, 2, 220], ...street('house', 4, 7, 4, 2.8, 14), ...street('house', 46, 7, 4, 2.8, 14)],
+    prebuilt: [
+      { draw: 'road', pts: [[3, 7], [14, 7]] },
+      { draw: 'road', pts: [[45, 7], [56, 7]] },
+      { draw: 'road', pts: [[3, 7], [3, 15]] },
+      { draw: 'road', pts: [[3, 15], [56, 15]] },
+      { draw: 'road', pts: [[56, 15], [56, 7]] },
+      { draw: 'road', pts: [[30, 10.5], [30, 15]] },
+    ],
+    maxCo2: 4800,
+    budget: 34000, star2: 24000, star3: 18000,
+    tools: ['road', 'path', 'cycle', 'erase'],
+    carShare: 1, carChoice: true,
+    bikeShare: 0.45,
+    hints: ['A cycleway can branch: start a new one on an old one to join them.'],
+    solution: [
+      { draw: 'cycle', pts: [[28.5, 9], [14, 10], [11, 10]] },
+      { draw: 'cycle', pts: [[31.5, 9], [46, 10], [49, 10]] },
+    ],
+    traps: [[], [{ draw: 'cycle', pts: [[28.5, 9], [14, 10], [4, 10]] }], [{ draw: 'path', pts: [[28.5, 9], [14, 10], [4, 10]] }, { draw: 'path', pts: [[31.5, 9], [46, 10], [56, 10]] }]],
   },
   {
     id: 52, chapter: 2, name: 'Dock Life',
