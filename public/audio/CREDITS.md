@@ -17,6 +17,7 @@ All audio is open-licensed. Files were trimmed, looped and loudness-matched for 
 - Park Ambiences (birds) by thimras (CC0), opengameart.org/content/park-ambiences
 - High Traffic Road Sounds by ignasd (CC0), opengameart.org/content/high-traffic-road-sounds
 - Crickets Ambient Noise by wolfgang (CC0), opengameart.org/content/crickets-ambient-noise-loopable
+- Rain (loopable) by Ylmir (CC0), opengameart.org/content/rain-loopable
 
 ## Fonts
 - Jersey 15 by Sarah Cadigan-Fried (SIL OFL 1.1)

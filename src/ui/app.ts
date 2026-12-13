@@ -99,7 +99,9 @@ export class App {
     const sim = g?.sim;
     const night = sim ? nightness(sim.t) : 0;
     const level = this.screen === 'game' && !document.hidden ? 1 : 0;
-    audio.ambience('birds', level * 0.55 * (1 - night));
+    const rain = g && g.r.weather === 'rain' ? g.r.wetK : 0;
+    audio.ambience('rain', level * 0.6 * rain);
+    audio.ambience('birds', level * 0.55 * (1 - night) * (1 - rain));
     audio.ambience('crickets', level * 0.5 * night);
     audio.ambience('traffic', level * Math.min(0.7, (sim?.cars.length ?? 0) / 40));
   }
