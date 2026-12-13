@@ -23,7 +23,9 @@ export const CHAPTERS: Chapter[] = [
 ];
 
 /** Play order. A level's id only keys its save and seeds its world; the number players see is its place here. */
-export const LEVELS: LevelDef[] = [...CH1, ...CH6.filter((l) => l.chapter === 2), ...CH2, ...CH5.filter((l) => l.chapter === 4), ...CHJ, ...CH3, ...CH4, ...CH5.slice(0, -1).filter((l) => l.chapter !== 4), ...CH6.filter((l) => l.chapter !== 2), ...CHF, ...CHM, ...CH5.slice(-1)];
+/** Web demo build (VITE_DEMO=1): only chapters 1-2 are compiled in; the rest never reach the bundle. */
+export const DEMO = import.meta.env?.VITE_DEMO === '1';
+export const LEVELS: LevelDef[] = DEMO ? [...CH1, ...CH6] : [...CH1, ...CH6, ...CH2, ...CH5.filter((l) => l.chapter === 4), ...CHJ, ...CH3, ...CH4, ...CH5.slice(0, -1).filter((l) => l.chapter !== 4), ...CHF, ...CHM, ...CH5.slice(-1)];
 export const levelById = (id: number) => LEVELS.find((l) => l.id === id);
 export const levelNum = (def: LevelDef) => LEVELS.indexOf(def) + 1;
 export const nextLevel = (def: LevelDef): LevelDef | undefined => LEVELS[LEVELS.indexOf(def) + 1];

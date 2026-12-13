@@ -1,7 +1,7 @@
 import { Renderer } from '../render/renderer';
 import { Game, RunResult } from '../game/game';
 import { LevelDef, ToolId, applySteps, planFromJSON, VEHICLE_COST, TOOL_GROUPS } from '../game/level';
-import { LEVELS, CHAPTERS, levelById, levelNum, nextLevel } from '../game/levels';
+import { LEVELS, CHAPTERS, DEMO, levelById, levelNum, nextLevel } from '../game/levels';
 import { save, persist, record, totalStars, unlocked, rank, nextRank, RANKS } from '../game/progress';
 import { pixImg, pixIcon, toolIcon, ToolIcon, PIX } from './icons';
 import { audio, sfx } from '../audio';
@@ -278,7 +278,7 @@ export class App {
     this.ui.innerHTML = '';
     this.ui.classList.remove('heat-mode');
     if (!this.demo) {
-      const def = levelById(30)!;
+      const def = levelById(30) ?? LEVELS[LEVELS.length - 1];
       const d = new Game(def, this.r, { changed() {}, tick() {}, finished() {}, toast() {}, tip() {} });
       applySteps(d.world, d.plan, def, def.solution);
       d.world.net = d.plan.net;
@@ -451,7 +451,7 @@ export class App {
     this.careerNav = (d: number) => {
       const n = this.pickerChapter + d;
       if (n < 1 || n > CHAPTERS.length || n === this.pickerChapter) return;
-      if (!chOpen(n)) { sfx('invalid'); this.toast('Clear earlier levels to open this region'); return; }
+      if (!chOpen(n)) { sfx('invalid'); this.toast(DEMO && !LEVELS.some((l) => l.chapter === n) ? 'The full game has 9 regions and 67 levels' : 'Clear earlier levels to open this region'); return; }
       sfx('click');
       this.fade(() => show(n));
     };
@@ -478,7 +478,7 @@ export class App {
         <button class="sh-f" data-f="todo">${pixImg('star', '#ffd23f', 3)}<b>${n}</b><span>to do</span></button>
         <button class="rbtn sm" data-a="x" title="Close">${pixImg('cross', LT, 3)}</button>
       </div>
-      <div class="sh-body">${CHAPTERS.map((ch) => {
+      <div class="sh-body">${CHAPTERS.filter((ch) => LEVELS.some((l) => l.chapter === ch.id)).map((ch) => {
         const ls = LEVELS.filter((l) => l.chapter === ch.id), got = ls.reduce((t, l) => t + (save.levels[l.id]?.stars ?? 0), 0), open = ls.some((l) => unlocked(l.id));
         return `<section style="--c:${open ? hue(ch.id) : '#5c6780'}" class="${open ? '' : 'locked'} ${ls.some(todo) ? 'has' : ''}">
           <button class="sh-ch" data-ch="${ch.id}"><span class="rg-i"><img src="${toolIcon(CH_ICON[ch.id - 1], 2)}"></span><b>${ch.name}</b><span class="st">${pixImg('star', '#ffd23f', 2)} ${got}/${ls.length * 3}</span></button>

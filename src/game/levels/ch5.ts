@@ -1,6 +1,7 @@
 import { LevelDef } from '../level';
 import { MapB, street, avenue } from './mapgen';
 
+const L52 = new MapB(42, 20, 52).blob(20, 10, 5, 4.5, '~').blob(10, 17, 3, 1.3, 'f').blob(32, 2.5, 3, 1.2, ',').rows();
 const L41 = new MapB(46, 26, 41).line([[19, -1], [20, 13], [18.5, 27]], 2.4, '~', 0.5).blob(12, 24, 4, 1.4, 'f').blob(36, 1.5, 4, 1.1, 'p').rows();
 const L42 = (() => {
   const m = new MapB(64, 20, 42).line([[31, -1], [30, 10], [32, 21]], 3, '~', 0.5);
@@ -363,6 +364,59 @@ export const CH5: LevelDef[] = [
       { line: 'train', stops: [[8, 12.5], [27, 12.5], [45, 12.5]], vehicles: 2 },
     ],
     traps: [[]],
+  },
+  {
+    id: 54, chapter: 7, name: 'Wind of Change',
+    blurb: 'Back at the lake, with more workers and a tighter cap. Bikes get you most of the way. For the last few hundred kilos, the city will let you build clean power.',
+    map: L52,
+    buildings: [['office', 3, 8.6, 2, 2, 200], ...street('house', 30, 7, 3, 2.8, 17), ...street('house', 30, 14, 3, 2.8, 16)],
+    prebuilt: [
+      { draw: 'road', pts: [[4, 8.2], [4, 2.5], [39, 2.5], [39, 7]] },
+      { draw: 'road', pts: [[39, 7], [39, 14]] },
+      { draw: 'road', pts: [[29, 7], [39, 7]] },
+      { draw: 'road', pts: [[29, 14], [39, 14]] },
+    ],
+    maxCo2: 6300,
+    budget: 120000, star2: 110000, star3: 98000,
+    tools: ['path', 'cycle', 'dock', 'solar', 'wind', 'erase'],
+    carShare: 1, carChoice: true,
+    bikeShare: 0.1,
+    rentShare: 0.6,
+    hints: ['Wind turbines stand only on windy ground: pick the turbine tool to see it.', 'An offset costs more per kilo than a good cycleway saves. Build bikes first.'],
+    newThings: ['Carbon offsets: solar farms and wind turbines'],
+    solution: [
+      { draw: 'cycle', pts: [[5.5, 10.5], [28, 10.5], [38, 10.5]] },
+      { draw: 'cycle', pts: [[7, 10.5], [7, 17.5]] },
+      { draw: 'cycle', pts: [[5.5, 10.5], [5.5, 6]] },
+      { stop: 'dock', at: [6.5, 10.5] },
+      { stop: 'dock', at: [9, 10.5] },
+      { stop: 'dock', at: [10.8, 10.5] },
+      { stop: 'dock', at: [5.5, 8.8] },
+      { stop: 'dock', at: [5.5, 7] },
+      { stop: 'dock', at: [7, 12.6] },
+      { stop: 'dock', at: [7, 14.4] },
+      { stop: 'dock', at: [7, 16.2] },
+      { stop: 'dock', at: [31, 10.5] },
+      { stop: 'dock', at: [33, 10.5] },
+      { stop: 'dock', at: [35, 10.5] },
+      { stop: 'solar', at: [22, 17.5] },
+    ],
+    traps: [[], [
+      { draw: 'cycle', pts: [[5.5, 10.5], [28, 10.5], [38, 10.5]] },
+      { draw: 'cycle', pts: [[7, 10.5], [7, 17.5]] },
+      { draw: 'cycle', pts: [[5.5, 10.5], [5.5, 6]] },
+      { stop: 'dock', at: [6.5, 10.5] },
+      { stop: 'dock', at: [9, 10.5] },
+      { stop: 'dock', at: [10.8, 10.5] },
+      { stop: 'dock', at: [5.5, 8.8] },
+      { stop: 'dock', at: [5.5, 7] },
+      { stop: 'dock', at: [7, 12.6] },
+      { stop: 'dock', at: [7, 14.4] },
+      { stop: 'dock', at: [7, 16.2] },
+      { stop: 'dock', at: [31, 10.5] },
+      { stop: 'dock', at: [33, 10.5] },
+      { stop: 'dock', at: [35, 10.5] },
+    ]],
   },
   {
     id: 50, chapter: 9, name: 'Grand Finale',

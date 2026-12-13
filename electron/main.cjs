@@ -48,6 +48,9 @@ app.whenReady().then(() => {
     await new Promise((r) => setTimeout(r, 5000));
     const probe = await win.webContents.executeJavaScript(`Promise.all([fetch('audio/sfx/click.ogg').then((r) => r.status), !!window.desktop, document.querySelectorAll('[data-a=quit]').length, (localStorage.setItem('cf-probe', '1'), localStorage.getItem('cf-probe'))])`);
     require('fs').writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+    const sheet = await win.webContents.executeJavaScript(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelector('[data-a=play]').click(); await s(4000); document.querySelector('[data-a=all]').click(); await s(800); return document.querySelectorAll('.sheet .at').length; })()`);
+    require('fs').writeFileSync(shot.replace(/\.png$/, '-sheet.png'), (await win.webContents.capturePage()).toPNG());
+    probe.push(sheet);
     console.log('PROBE', JSON.stringify(probe));
     win.webContents.executeJavaScript(`document.querySelector('[data-a=quit]').click()`);
   });
