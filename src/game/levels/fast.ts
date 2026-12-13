@@ -1,4 +1,4 @@
-import { LevelDef } from '../level';
+import { LevelDef, BSpec, SolStep } from '../level';
 import { MapB, street, avenue } from './mapgen';
 
 const L60 = (() => {
@@ -17,6 +17,17 @@ const L68 = (() => {
   const m = new MapB(72, 30, 68).blob(14, 4, 5, 2, 'f').blob(60, 26, 5, 2, 'f').blob(64, 4, 3, 1.5, 'p').blob(8, 26, 3, 1.5, 'p');
   return m.rows();
 })();
+
+const L69 = (() => {
+  const m = new MapB(84, 30, 69).blob(18, 26, 5, 2, 'f').blob(74, 4, 4, 2, 'f').blob(36, 4, 3, 1.5, 'p').blob(80, 26, 2.5, 1.5, 'p');
+  return m.rows();
+})();
+/** A row of houses both sides of Main Street, then a side street running south with houses along it. */
+const town = (x0: number, n: number): BSpec[] => [
+  ...street('house', x0, 15, n, 2.2, 5),
+  ...avenue('house', x0 + n * 2.2 + 0.6, 17.2, 2, 2.2, 5),
+];
+const townStreet = (x0: number, n: number): SolStep => ({ draw: 'road', pts: [[x0 + n * 2.2 + 0.6, 15], [x0 + n * 2.2 + 0.6, 22]] });
 
 export const CHF: LevelDef[] = [
   {
@@ -141,6 +152,33 @@ export const CHF: LevelDef[] = [
     traps: [
       [],
       [{ draw: 'road', pts: [[13, 11], [51, 11], [53, 15]] }],
+    ],
+  },
+  {
+    id: 69, chapter: 8, name: 'Two Towns',
+    blurb: 'The road home runs through a small town and then a big one. Both have low speed limits.',
+    map: L69,
+    zones: [{ rule: 'slow', x0: 19, y0: 6, x1: 31, y1: 23 }, { rule: 'slow', x0: 38, y0: 6, x1: 67, y1: 23 }],
+    buildings: [
+      ['tower', 4, 12, 2, 2, 78], ['tower', 7.5, 12, 2, 2, 78], ['tower', 11, 12, 2, 2, 78],
+      ...street('apartment', 71, 15, 4, 3, 30, 2, 2),
+      ...town(20, 4),
+      ...town(40, 5), ...town(53, 5),
+    ],
+    prebuilt: [
+      { draw: 'road', pts: [[1, 15], [83.5, 15]] },
+      { draw: 'road', pts: [[3, 11], [14, 11]] },
+      townStreet(20, 4), townStreet(40, 5), townStreet(53, 5),
+    ],
+    budget: 210000, star2: 190000, star3: 170000,
+    tools: ['road', 'highway', 'erase'],
+    carShare: 1,
+    hints: ['A slow stretch holds up the whole road, however short it is.', 'Go round both towns, not just the big one.'],
+    solution: [{ draw: 'highway', pts: [[14, 11], [16.5, 8], [16.5, 3], [67, 3], [69, 10], [69, 15]] }],
+    traps: [
+      [],
+      [{ draw: 'highway', pts: [[34, 15], [36, 10], [36, 3], [67, 3], [69, 10], [69, 15]] }],
+      [{ draw: 'highway', pts: [[14, 11], [16.5, 8], [16.5, 3], [33, 3], [35, 8], [35, 15]] }],
     ],
   },
 ];
