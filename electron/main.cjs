@@ -16,8 +16,33 @@ app.whenReady().then(() => {
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1024, minHeight: 640,
     backgroundColor: '#24324a', title: 'Commuter Fever', show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: !process.env.CF_PERF },
   });
+  // CF_PERF=65,63: play each level's reference design at top speed in the hidden window and print frame times
+  const perf = process.env.CF_PERF;
+  if (perf) {
+    (async () => {
+      for (const id of perf.split(',')) {
+        await win.loadURL(`app://game/index.html?level=${id}&sol=1`);
+        await new Promise((r) => setTimeout(r, 2500));
+        const r = await win.webContents.executeJavaScript(`(async () => {
+          const s = (ms) => new Promise((r) => setTimeout(r, ms));
+          document.querySelector('.modal [data-a=go]')?.click(); await s(400);
+          const g = app.game, js = [], gap = [];
+          const u = g.update.bind(g), rd = g.render.bind(g);
+          let t0 = 0, last = 0;
+          g.update = (dt) => { t0 = performance.now(); u(dt); };
+          g.render = () => { rd(); const n = performance.now(); js.push(n - t0); if (last) gap.push(n - last); last = n; };
+          document.querySelector('[data-a=start]').click(); await s(1500);
+          g.speed = 8; js.length = 0; gap.length = 0; last = 0; await s(8000);
+          const q = (a) => { a.sort((x, y) => x - y); return [a[a.length >> 1], a[Math.floor(a.length * 0.95)], a[a.length - 1]].map((v) => +v.toFixed(1)); };
+          return { frames: gap.length, js: q(js), gap: q(gap), over20: js.filter((v) => v > 20).length, gpu: (() => { const c = document.createElement('canvas').getContext('webgl'); const d = c && c.getExtension('WEBGL_debug_renderer_info'); return d ? c.getParameter(d.UNMASKED_RENDERER_WEBGL) : '?'; })() };
+        })()`);
+        console.log('PERF', id, JSON.stringify(r));
+      }
+      app.quit();
+    })();
+  }
   const shot = process.env.CF_SHOT;
   if (shot) win.webContents.once('did-finish-load', async () => {
     await new Promise((r) => setTimeout(r, 5000));
@@ -31,6 +56,6 @@ app.whenReady().then(() => {
     if (i.type === 'keyDown' && (i.key === 'F11' || (i.key === 'Enter' && i.alt))) win.setFullScreen(!win.isFullScreen());
   });
   ipcMain.on('quit', () => app.quit());
-  win.loadURL('app://game/index.html');
+  if (!perf) win.loadURL('app://game/index.html');
 });
 app.on('window-all-closed', () => app.quit());
