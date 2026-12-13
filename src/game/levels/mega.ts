@@ -35,6 +35,29 @@ const harbour: BSpec[] = [
   ...[3, 23].flatMap((y0) => avenue('tower', 45, y0, 4, 4, 22, 2, 2)),
 ];
 
+const L65 = (() => {
+  const m = new MapB(80, 60, 65);
+  m.blob(14, 10, 6, 3, 'f').blob(66, 50, 6, 3, 'f').blob(14, 50, 5, 2.5, 'p').blob(66, 10, 5, 2.5, 'p');
+  return m.rows();
+})();
+const corners: BSpec[] = [
+  ...[4, 66].flatMap((x0) => [26, 34].flatMap((y) => street('apartment', x0, y, 4, 2.8, 17, 2, 1.4))),
+  ...[3, 46].flatMap((y0) => [36, 44].flatMap((x) => avenue('apartment', x, y0, 4, 2.8, 17, 1.4, 2))),
+  ...[28, 46.5].flatMap((x0) => [26, 34].flatMap((y) => street('tower', x0, y, 2, 3.5, 68, 2, 2))),
+];
+
+const ewLine = (n: number): SolStep[] => [
+  { draw: 'rail', pts: [[1, 30], [79, 30]], raised: true },
+  ...[9, 31, 49, 71].map((x): SolStep => ({ stop: 'station', at: [x, 30] })),
+  { line: 'train', stops: [[9, 30], [31, 30], [49, 30], [71, 30]], vehicles: n },
+];
+const nsLine = (n: number): SolStep[] => [
+  { draw: 'rail', pts: [[40, 0.6], [40, 59.4]], raised: true },
+  ...[8, 24, 36, 52].map((y): SolStep => ({ stop: 'station', at: [40, y] })),
+  { line: 'train', stops: [[40, 8], [40, 24], [40, 36], [40, 52]], vehicles: n },
+];
+const rb4: SolStep[] = [[36, 26], [44, 26], [36, 34], [44, 34]].map(([x, y]): SolStep => ({ stop: 'roundabout', at: [x, y] }));
+
 export const CHM: LevelDef[] = [
   {
     id: 62, chapter: 9, name: 'Downtown',
@@ -120,5 +143,24 @@ export const CHM: LevelDef[] = [
         { stop: 'pier', at: [24.5, 26] }, { stop: 'pier', at: [40.5, 26] }, { line: 'ferry', stops: [[24.5, 26], [40.5, 26]], vehicles: 2 },
       ],
     ],
+  },
+  {
+    id: 65, chapter: 9, name: 'Four Corners',
+    blurb: 'Four suburbs, one downtown in the middle. Every road into town fills up at once.',
+    map: L65,
+    buildings: corners,
+    prebuilt: [
+      { draw: 'road', pts: [[1, 26], [79, 26]] },
+      { draw: 'road', pts: [[1, 34], [79, 34]] },
+      { draw: 'road', pts: [[36, 0.6], [36, 59.5]] },
+      { draw: 'road', pts: [[44, 0.6], [44, 59.5]] },
+    ],
+    budget: 1100000, star2: 1040000, star3: 1000000,
+    tools: ['road', 'roundabout', 'rail', 'station', 'line', 'erase'],
+    features: ['raised'],
+    carShare: 1, carChoice: true,
+    hints: ['Two raised lines that cross meet at a junction.', 'Drivers still crowd the middle: help the four crossings there.'],
+    solution: [...ewLine(3), ...nsLine(3), ...rb4],
+    traps: [[], rb4, ewLine(4), [...ewLine(3), ...nsLine(3)]],
   },
 ];
