@@ -63,7 +63,7 @@ export function treeSprite(kind: TreeKind, variant: number): Sprite {
 }
 
 const propCache = new Map<string, Sprite>();
-export function propSprite(name: 'busStop' | 'pier' | 'airport' | 'lamp' | 'station' | 'dock' | 'solar' | 'wind0' | 'wind1' | 'wind2', angle = 0): Sprite {
+export function propSprite(name: 'busStop' | 'pier' | 'airport' | 'lamp' | 'station' | 'dock' | 'solar' | 'roundabout' | 'wind0' | 'wind1' | 'wind2', angle = 0): Sprite {
   const k = name + angle.toFixed(2);
   let s = propCache.get(k);
   if (!s) {
@@ -71,6 +71,7 @@ export function propSprite(name: 'busStop' | 'pier' | 'airport' | 'lamp' | 'stat
       case 'busStop': s = bake(M.busStopModel(), M.PAL, [4, 2], angle); break;
       case 'dock': s = bake(M.dockModel(), M.PAL, [7, 2.5], angle); break;
       case 'solar': s = bake(M.solarModel(), M.PAL, [24, 16], angle); break;
+      case 'roundabout': s = bake(M.roundaboutModel(), M.PAL, [20, 20], angle); break;
       case 'wind0': case 'wind1': case 'wind2': s = bake(M.windModel(+name[4]), M.PAL, [8, 8], angle); break;
       case 'pier': s = bake(M.pierModel(), M.PAL, [8, 8], angle); break;
       case 'airport': s = bake(M.airportModel(), M.PAL, [24, 16], angle); break;

@@ -22,6 +22,7 @@ const LINE_ICON: Record<LineMode, string> = { bus: 'bus', train: 'train', interc
 const TOOL_INFO: Record<ToolId, { name: string; icon: ToolIcon; key: string; short: string; desc: string }> = {
   road: { name: 'Road', icon: 'road', key: '', short: 'cars and buses', desc: 'Two-lane street. Cars and buses. People can cross it.' },
   highway: { name: 'Highway', icon: 'highway', key: '', short: 'fast; people cannot cross', desc: 'Fast, two lanes each way. People cannot cross it.' },
+  roundabout: { name: 'Roundabout', icon: 'roundabout', key: '', short: 'on a junction · no waiting to cross', desc: 'Click where three or more roads meet. Cars only give way to cars heading for the same exit, so crossing flows keep moving.' },
   rail: { name: 'Rail', icon: 'rail', key: '', short: 'normal trains', desc: 'Double track for trains. Must cross roads by bridge.' },
   intercity: { name: 'Intercity', icon: 'ictrack', key: '', short: 'fast trains', desc: 'Fast track. A train line that runs only on intercity track gets intercity trains: much faster, 260 seats. Joins normal rail.' },
   path: { name: 'Path', icon: 'path', key: '', short: 'faster walking', desc: 'Footpath. People walk faster on it. Cheap and green.' },

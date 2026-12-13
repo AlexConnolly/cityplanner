@@ -10,7 +10,7 @@ import { fmtCo2, fmtTime } from '../util';
 
 /** Toolbar groups, one per way of travelling: what you draw for it, then its stop. */
 export const TOOL_GROUPS: { label: string; col: string; tools: ToolId[] }[] = [
-  { label: 'Road', col: '#c98a12', tools: ['road', 'highway', 'bus'] },
+  { label: 'Road', col: '#c98a12', tools: ['road', 'highway', 'roundabout', 'bus'] },
   { label: 'Rail', col: '#e0534a', tools: ['rail', 'intercity', 'station'] },
   { label: 'Walk & bike', col: '#26a37a', tools: ['path', 'cycle', 'dock'] },
   { label: 'Water', col: '#3b82f6', tools: ['pier'] },
@@ -20,7 +20,7 @@ export const TOOL_GROUPS: { label: string; col: string; tools: ToolId[] }[] = [
 ];
 export const NUMBERED_TOOLS = TOOL_GROUPS.flatMap((g) => g.tools).filter((t) => t !== 'line' && t !== 'erase');
 
-export type ToolId = 'road' | 'highway' | 'rail' | 'intercity' | 'path' | 'cycle' | 'dock' | 'solar' | 'wind' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
+export type ToolId = 'road' | 'highway' | 'roundabout' | 'rail' | 'intercity' | 'path' | 'cycle' | 'dock' | 'solar' | 'wind' | 'bus' | 'station' | 'pier' | 'airport' | 'line' | 'erase';
 export type Feature = 'raised';
 
 export type BSpec =

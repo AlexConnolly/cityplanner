@@ -27,7 +27,7 @@ export interface GameHooks {
 }
 
 
-const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport', dock: 'dock', solar: 'solar', wind: 'wind' };
+const STOP_TOOLS: Partial<Record<ToolId, StopKind>> = { bus: 'bus', station: 'station', pier: 'pier', airport: 'airport', dock: 'dock', solar: 'solar', wind: 'wind', roundabout: 'roundabout' };
 const LINE_TOOLS: Partial<Record<ToolId, LineKind>> = { road: 'road', highway: 'highway', rail: 'rail', intercity: 'intercity', path: 'path', cycle: 'cycle' };
 
 function windyTiles(w: World) {
@@ -633,7 +633,7 @@ export class Game {
     if (this.phase === 'build' && !this.stroke && !this.anchor) {
       if (this.tool === 'line' && this.lineDraft) {
         const kind = this.plan.stops.get(this.lineDraft[0])!.kind;
-        const word = { bus: ['Bus', 'bus stop'], station: ['Train', 'station'], pier: ['Ferry', 'pier'], airport: ['Flight', 'airport'], dock: ['Bike', 'dock'], solar: ['', ''], wind: ['', ''] }[kind];
+        const word = { bus: ['Bus', 'bus stop'], station: ['Train', 'station'], pier: ['Ferry', 'pier'], airport: ['Flight', 'airport'], dock: ['Bike', 'dock'], solar: ['', ''], wind: ['', ''], roundabout: ['', ''] }[kind];
         const next = this.hoverStop ? (this.hoverStop.kind === kind ? 'Click to add this stop' : `Pick a ${word[1]}`) : `Click a ${word[1]} to add it · Enter to finish`;
         this.hooks.tip(this.mouse.x, this.mouse.y, `<b>${word[0]} line · ${this.lineDraft.length} ${this.lineDraft.length === 1 ? 'stop' : 'stops'}</b><div class="sub">${next} · Backspace drops the last</div>`);
       } else if (this.tool === 'line') {
@@ -790,6 +790,8 @@ export class Game {
         key = x + y + 0.1;
       }
       else if (s.kind === 'solar') { spr = propSprite('solar', 0); key = s.x + s.y + 1.2; }
+      // flat paint on the road: drawn under the cars that drive over it
+      else if (s.kind === 'roundabout') { spr = propSprite('roundabout', 0); key = s.x + s.y - 2; }
       else if (s.kind === 'wind') { spr = propSprite(`wind${Math.floor(this.time * 9) % 3}` as 'wind0', 0); key = s.x + s.y + 0.5; }
       else { spr = propSprite('airport', 0); key = s.x + s.y + 1.2; }
       const [sx, sy] = toScreen(P, x, y, LAND_H + s.h);
@@ -1509,7 +1511,7 @@ const PIN = [
 ];
 const PIN_COL = { k: '#24324a', o: '#f28c38' };
 const PERSON = ['.##.', '.##.', '####', '####', '.##.', '.#.#', '.#.#'];
-const STOP_COL: Record<StopKind, string> = { bus: '#e7a91e', station: '#e0534a', pier: '#3b82f6', airport: '#8b5cf6', dock: '#26a37a', solar: '#34405e', wind: '#9aa6b8' };
+const STOP_COL: Record<StopKind, string> = { bus: '#e7a91e', station: '#e0534a', pier: '#3b82f6', airport: '#8b5cf6', dock: '#26a37a', solar: '#34405e', wind: '#9aa6b8', roundabout: '#5b6b84' };
 const STOP_ICON: Record<StopKind, string[]> = {
   bus: ['#########', '#.#.#.#.#', '#########', '#########', '.##...##.'],
   station: ['.#######.', '##.#.#.##', '#########', '.#.#.#.#.', '#.......#'],
@@ -1518,6 +1520,7 @@ const STOP_ICON: Record<StopKind, string[]> = {
   dock: ['.....#...', '..####...', '.##.#.##.', '#..#.#..#', '.##...##.'],
   solar: [],
   wind: [],
+  roundabout: [],
 };
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };

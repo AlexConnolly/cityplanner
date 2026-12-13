@@ -9,7 +9,7 @@ export const BASE_COST: Record<LineKind, number> = { road: 800, highway: 2000, r
 export const HIRE_COST = 15000;
 export const RAISED_MULT = 2.5;
 export const BRIDGE_MULT = 3;
-export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000, dock: 3000, solar: 25000, wind: 40000 };
+export const STOP_COST: Record<StopKind, number> = { bus: 1500, station: 6000, pier: 5000, airport: 40000, dock: 3000, solar: 25000, wind: 40000, roundabout: 3000 };
 /** kg of CO₂ each offset cancels per rush hour. */
 export const OFFSET_KG: Partial<Record<StopKind, number>> = { solar: 600, wind: 1200 };
 export const planOffset = (plan: Plan) => [...plan.stops.values()].reduce((a, s) => a + (OFFSET_KG[s.kind] ?? 0), 0);
@@ -543,6 +543,17 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
     if (!wd) return null;
     return { x: xi + 0.5, y: yi + 0.5, h: 0, ang: Math.atan2(wd[1], wd[0]) };
   }
+  if (kind === 'roundabout') {
+    // the nearest ground junction where three or more roads meet
+    let best: { x: number; y: number; h: number; ang: number } | null = null, bd = 1.2;
+    for (const [id, es] of plan.net.adj) {
+      const n = plan.net.nodes.get(id)!;
+      const roads = [...es].filter((e) => plan.net.edges.get(e)!.kind === 'road').length;
+      const d = Math.hypot(n.x - x, n.y - y);
+      if (roads >= 3 && n.h < 0.05 && d < bd) { bd = d; best = { x: n.x, y: n.y, h: 0, ang: 0 }; }
+    }
+    return best;
+  }
   if (kind === 'wind') {
     const xi = Math.floor(x), yi = Math.floor(y), t = world.tile(xi, yi);
     if (t < 0 || t === T.Water || t === T.Mountain || world.tileTaken(xi, yi) || !windy(world, xi, yi)) return null;
@@ -562,8 +573,8 @@ export function stopAnchor(world: World, plan: Plan, kind: StopKind, x: number, 
 
 export function canPlaceStop(world: World, plan: Plan, rules: BuildRules, kind: StopKind, x: number, y: number): { ok: boolean; reason?: string; at?: { x: number; y: number; h: number; ang: number } } {
   const at = stopAnchor(world, plan, kind, x, y);
-  if (!at) return { ok: false, reason: kind === 'bus' ? 'Place bus stops on a ground road' : kind === 'dock' ? 'Place bike docks on a ground cycleway' : kind === 'wind' ? 'Wind turbines need windy ground: the coast or a ridge' : kind === 'solar' ? 'Solar farms need a clear 3×2 area' : kind === 'station' ? 'Place stations on a level rail line' : kind === 'pier' ? 'Place piers on the shore' : 'Airports need a clear 3×2 area' };
-  const minGap = kind === 'wind' ? 1 : kind === 'solar' ? 3 : kind === 'bus' || kind === 'dock' ? 1.5 : kind === 'station' ? 3 : kind === 'pier' ? 1.5 : 4;
+  if (!at) return { ok: false, reason: kind === 'bus' ? 'Place bus stops on a ground road' : kind === 'dock' ? 'Place bike docks on a ground cycleway' : kind === 'wind' ? 'Wind turbines need windy ground: the coast or a ridge' : kind === 'roundabout' ? 'Place roundabouts where three or more roads meet' : kind === 'solar' ? 'Solar farms need a clear 3×2 area' : kind === 'station' ? 'Place stations on a level rail line' : kind === 'pier' ? 'Place piers on the shore' : 'Airports need a clear 3×2 area' };
+  const minGap = kind === 'roundabout' ? 2.5 : kind === 'wind' ? 1 : kind === 'solar' ? 3 : kind === 'bus' || kind === 'dock' ? 1.5 : kind === 'station' ? 3 : kind === 'pier' ? 1.5 : 4;
   for (const s of plan.stops.values()) if (Math.hypot(s.x - at.x, s.y - at.y) < minGap) return { ok: false, reason: 'Too close to another stop', at };
   if (zoneAt(rules.zones, at.x, at.y, 'noBuild')) return { ok: false, reason: 'Construction is not allowed here', at };
   if (kind === 'airport' || kind === 'solar') {
@@ -583,7 +594,7 @@ export function placeStop(plan: Plan, kind: StopKind, at: { x: number; y: number
 
 function reattachStops(world: World, plan: Plan) {
   for (const s of [...plan.stops.values()]) {
-    if (s.kind !== 'bus' && s.kind !== 'station' && s.kind !== 'dock') continue;
+    if (s.kind !== 'bus' && s.kind !== 'station' && s.kind !== 'dock' && s.kind !== 'roundabout') continue;
     const at = stopAnchor(world, plan, s.kind, s.x, s.y);
     if (!at || Math.hypot(at.x - s.x, at.y - s.y) > 0.4) removeStop(plan, s.id);
     else Object.assign(s, at);

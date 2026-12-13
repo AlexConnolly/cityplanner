@@ -23,7 +23,7 @@ const L30 = (() => {
 
 export const CH3: LevelDef[] = [
   {
-    id: 21, chapter: 4, name: 'First Train',
+    id: 21, chapter: 5, name: 'First Train',
     blurb: 'A whole town of commuters, far out past the river, and nobody drives. A railway moves a crowd like nothing else.',
     map: L21,
     buildings: [['office', 3, 7, 2, 2, 200], ...street('apartment', 38, 10, 4, 2.6, 25, 2, 2)],
@@ -41,7 +41,7 @@ export const CH3: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 22, chapter: 4, name: 'Through the Gap',
+    id: 22, chapter: 5, name: 'Through the Gap',
     blurb: 'One narrow gap through the mountains, two hundred and seventy people on the far side, and money for only four vehicles.',
     map: L22,
     buildings: [['office', 3, 6, 2, 2, 270], ...street('terrace', 32, 9, 4, 3, 17, 2, 1), ...street('terrace', 32, 15, 4, 3, 17, 2, 1)],
@@ -84,7 +84,7 @@ export const CH3: LevelDef[] = [
     trapWhy: ['stop', 'stop'],
   },
   {
-    id: 23, chapter: 4, name: 'Over the Tracks',
+    id: 23, chapter: 5, name: 'Over the Tracks',
     blurb: 'The main line runs right through town and trains wait for nobody. Roads cannot cross it on the level.',
     map: L23,
     buildings: [['office', 4, 3, 2, 2, 110], ['office', 10, 3, 2, 2, 80], ...street('house', 14, 14, 6, 2.4, 8), ...street('house', 6, 14, 3, 2.4, 6)],
@@ -108,7 +108,7 @@ export const CH3: LevelDef[] = [
     ]],
   },
   {
-    id: 24, chapter: 4, name: 'Commuter Belt',
+    id: 24, chapter: 5, name: 'Commuter Belt',
     blurb: 'Three villages strung along the valley, each with a few hundred yards to the line. One railway, many stations.',
     map: L24,
     buildings: [['office', 3, 6, 2, 2, 210], ...avenue('house', 20, 5, 3, 2.4, 8), ...avenue('house', 31, 5, 3, 2.4, 8), ...avenue('house', 46, 5, 3, 2.4, 8), ...street('terrace', 18, 13, 3, 2.6, 10, 2, 1, 'bottom'), ...street('terrace', 42, 13, 3, 2.6, 10, 2, 1, 'bottom')],
@@ -127,7 +127,7 @@ export const CH3: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 25, chapter: 4, name: 'Change Here',
+    id: 25, chapter: 5, name: 'Change Here',
     blurb: 'The station can only go in the middle of town, and the hamlets are scattered over the hills. Trains bring people in, buses take them home.',
     map: L25,
     buildings: [['office', 3, 10, 2, 2, 180], ...street('house', 30, 4, 4, 2.2, 7), ...street('house', 40, 12, 3, 2.2, 7), ...street('house', 30, 20, 4, 2.2, 7)],
@@ -160,7 +160,7 @@ export const CH3: LevelDef[] = [
     ]],
   },
   {
-    id: 26, chapter: 4, name: 'Cars Only',
+    id: 26, chapter: 5, name: 'Cars Only',
     blurb: 'This county runs on cars and nothing else. A ridge and a river wall off the flats, and one gap is the only way through.',
     map: L26,
     buildings: [['office', 3, 3, 2, 2, 140], ['office', 3, 10, 2, 2, 130], ['office', 9, 19, 2, 2, 120], ...street('apartment', 34, 4, 3, 3, 20, 2, 2), ...street('apartment', 34, 11, 3, 3, 20, 2, 2), ...street('house', 24, 21, 6, 2.2, 6)],
@@ -181,7 +181,7 @@ export const CH3: LevelDef[] = [
     ],
   },
   {
-    id: 27, chapter: 4, name: 'Short of Track',
+    id: 27, chapter: 5, name: 'Short of Track',
     blurb: 'The rail company only has 38 tiles of track left. Around the mountains is far too long. There is a narrow way through.',
     map: L27,
     buildings: [['office', 3, 7, 2, 2, 200], ...street('apartment', 34, 10, 4, 2.6, 25, 2, 2)],
@@ -199,7 +199,7 @@ export const CH3: LevelDef[] = [
     ],
   },
   {
-    id: 28, chapter: 4, name: 'Clean Air',
+    id: 28, chapter: 5, name: 'Clean Air',
     blurb: 'The town has an emissions cap and everyone owns a car. Make the train so handy that most of them leave the car at home.',
     map: L28,
     buildings: [['office', 3, 10, 2, 2, 240], ...street('apartment', 33, 9.4, 5, 2.6, 24, 2, 2)],
@@ -219,7 +219,7 @@ export const CH3: LevelDef[] = [
     traps: [[{ draw: 'road', pts: [[2.5, 9.4], [45, 9.4]] }]],
   },
   {
-    id: 29, chapter: 4, name: 'Fog in the Valley',
+    id: 29, chapter: 5, name: 'Fog in the Valley',
     blurb: 'Concert night, and fog fills the valley. The office crowd drives east through the gap while sixty fans drive west to the arena. Everyone crawls in the fog, so nobody can afford to wait.',
     map: L29,
     weather: 'fog',
@@ -243,7 +243,7 @@ export const CH3: LevelDef[] = [
     trapWhy: ['jam'],
   },
   {
-    id: 30, chapter: 4, name: 'Mountain City',
+    id: 30, chapter: 5, name: 'Mountain City',
     blurb: 'A city wedged between a ridge, a river and a lake, four hundred workers, and room on the timetable for one train. It cannot carry everyone.',
     map: L30,
     buildings: [

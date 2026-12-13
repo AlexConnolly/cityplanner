@@ -423,6 +423,21 @@ export function solarModel(): VoxelModel {
   return m;
 }
 
+/** A mini roundabout: a round apron of tarmac with a kerb, a dashed give-way ring and a white dome cars drive over. 2.5 tiles across. */
+export function roundaboutModel(): VoxelModel {
+  const m = new VoxelModel(40, 40, 3);
+  m.box(0, 0, 0, 40, 40, 1, (x, y) => {
+    const r = Math.hypot(x + 0.5 - 20, y + 0.5 - 20), a = Math.atan2(y + 0.5 - 20, x + 0.5 - 20);
+    if (r > 20) return 0;
+    if (r > 18.6) return C.concrete;
+    if (r > 10.6 && r < 11.8 && Math.floor(((a + Math.PI) / (Math.PI * 2)) * 24) % 2 === 0) return C.carWhite;
+    if (r < 5.2) return C.carWhite;
+    return C.tarmac;
+  });
+  m.box(16, 16, 1, 24, 24, 2, (x, y) => (Math.hypot(x + 0.5 - 20, y + 0.5 - 20) < 3.6 ? C.carWhite : 0));
+  return m;
+}
+
 /** A white tower with three blades; `frame` turns the rotor a third of a blade at a time. */
 export function windModel(frame: number): VoxelModel {
   const m = new VoxelModel(16, 16, 56);

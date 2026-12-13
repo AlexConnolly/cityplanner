@@ -164,7 +164,7 @@ export const CH6: LevelDef[] = [
     ]],
   },
   {
-    id: 54, chapter: 6, name: 'Wind of Change',
+    id: 54, chapter: 7, name: 'Wind of Change',
     blurb: 'Back at the lake, with more workers and a tighter cap. Bikes get you most of the way. For the last few hundred kilos, the city will let you build clean power.',
     map: L52,
     buildings: [['office', 3, 8.6, 2, 2, 200], ...street('house', 30, 7, 3, 2.8, 17), ...street('house', 30, 14, 3, 2.8, 16)],

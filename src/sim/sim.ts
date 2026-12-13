@@ -178,6 +178,8 @@ export class Sim {
   queues = new Map<number, Veh[]>(); // junction node -> waiting vehicles
   private exitBlame = new Map<number, { key: number; t: number }>(); // office id -> what last held its car park queue
   private boxes = new Map<number, Move[]>(); // junction node -> movements still in the box
+  /** Junction nodes with a roundabout: cars there give way only to cars heading for the same exit. */
+  private roundabouts = new Set<number>();
   stopWait = new Map<number, Person[]>();
   access = new Map<number, EdgePos[]>(); // building id -> every road its cars may arrive by
   exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
@@ -200,6 +202,7 @@ export class Sim {
     for (const s of plan.stops.values()) if (s.kind === 'dock') this.dockBikes.set(s.id, DOCK_BIKES);
     this.roads = new LinkGraph(plan.net, ['road', 'highway'], world.zones);
     this.rails = new LinkGraph(plan.net, ['rail', 'intercity'], world.zones);
+    for (const s of plan.stops.values()) if (s.kind === 'roundabout') for (const n of this.roads.junction) { const p = plan.net.nodes.get(n)!; if (Math.hypot(p.x - s.x, p.y - s.y) < 0.3) this.roundabouts.add(n); }
     for (const b of world.buildings) {
       this.access.set(b.id, buildingAccesses(plan, b));
       if (b.workers > 0 || (cfg.fans && b.residents > 0) || cfg.events?.some((e) => world.buildings[e.office] === b)) this.exits.set(b.id, buildingAccesses(plan, b));
@@ -730,12 +733,13 @@ export class Sim {
     // junction grants first: a vehicle goes when nothing that crosses or merges with its path is still in the box
     for (const [node, q] of this.queues) {
       if (!g.junction.has(node) || !q.length) continue;
-      const box = (this.boxes.get(node) ?? []).filter((m) => m.clear > this.t);
+      const box = (this.boxes.get(node) ?? []).filter((m) => m.clear > this.t), rb = this.roundabouts.has(node);
       for (let i = 0; i < q.length; i++) {
         const v = q[i], l = v.link!, nl = v.route[v.ri + 1];
         if (!nl || this.entryRoom(nl) < 0) continue;
         const m: Move = { inE: l.e.id, a: armAt(l.e, node), b: armAt(nl.e, node), follow: 0, clear: 0 };
-        if (box.some((o) => (o.inE === m.inE ? o.follow > this.t : movesConflict(o.a, o.b, m.a, m.b)))) continue;
+        if (rb && box.filter((o) => o.clear > this.t).length >= RB_CARS) continue;
+        if (box.some((o) => (o.inE === m.inE ? o.follow > this.t : rb ? sameDir(o.b, m.b) : movesConflict(o.a, o.b, m.a, m.b)))) continue;
         const [follow, clear] = v.type === 'car' ? [0.035, JUNCTION_CLEAR] : v.type === 'bus' ? [0.06, 0.14] : [0.25, 0.3];
         m.follow = this.t + follow;
         m.clear = this.t + clear;
@@ -1269,6 +1273,10 @@ function armAt(e: NetEdge, node: number) {
  * roads. Cars keep right, so a car enters on one side of its road and leaves on the other: the paths are chords between those
  * points round the junction, and two paths conflict when their chords cross or they share an exit.
  */
+/** Cars on a roundabout's ring at once: past that, entries wait for a gap. */
+const RB_CARS = 2;
+const sameDir = (x: number, y: number) => Math.abs(((x - y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 1e-6;
+
 export function movesConflict(a1: number, b1: number, a2: number, b2: number) {
   const TAU = Math.PI * 2, norm = (x: number) => ((x % TAU) + TAU) % TAU;
   const same = (x: number, y: number) => Math.abs(norm(x - y + Math.PI) - Math.PI) < 1e-6;
