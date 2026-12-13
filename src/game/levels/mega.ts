@@ -1,5 +1,5 @@
 import { LevelDef, BSpec, SolStep } from '../level';
-import { MapB, street } from './mapgen';
+import { MapB, street, avenue } from './mapgen';
 
 const W = 110, H = 60;
 const L62 = (() => {
@@ -24,6 +24,16 @@ const L63 = (() => {
 })();
 const subs: BSpec[] = [];
 for (const y of [14, 30]) for (const x0 of [4, 92]) subs.push(...street('apartment', x0, y, 6, 2.8, 20, 2, 1.4));
+
+const L64 = (() => {
+  const m = new MapB(66, 40, 64).line([[33, -1], [32, 20], [34, 41]], 14, '~', 0.8);
+  m.blob(4, 3, 3, 1.6, 'f').blob(62, 37, 3, 1.6, 'f').blob(56, 4, 3, 1.5, 'p');
+  return m.rows();
+})();
+const harbour: BSpec[] = [
+  ...[2, 23].flatMap((y0) => avenue('apartment', 19, y0, 5, 3, 18, 1.4, 2)),
+  ...[3, 23].flatMap((y0) => avenue('tower', 45, y0, 4, 4, 22, 2, 2)),
+];
 
 export const CHM: LevelDef[] = [
   {
@@ -83,5 +93,32 @@ export const CHM: LevelDef[] = [
       { stop: 'station', at: [100, 24.5] },
       { line: 'train', stops: [[12, 24.5], [50, 24.5], [100, 24.5]], vehicles: 3 },
     ]],
+  },
+  {
+    id: 64, chapter: 9, name: 'Harbour City',
+    blurb: 'Homes on the west shore, towers on the east, and one bridge between them.',
+    map: L64,
+    buildings: harbour,
+    prebuilt: [
+      { draw: 'road', pts: [[1, 20], [65, 20]] },
+      { draw: 'road', pts: [[19, 0.6], [19, 39.5]] },
+      { draw: 'road', pts: [[45, 0.6], [45, 39.5]] },
+    ],
+    budget: 150000, star2: 115000, star3: 90000,
+    tools: ['road', 'pier', 'line', 'erase'],
+    carShare: 1, carChoice: true,
+    hints: ['Roads over water become bridges.', 'One bridge cannot carry the whole shore.'],
+    solution: [
+      { draw: 'road', pts: [[19, 1.2], [45, 1.2]] },
+      { draw: 'road', pts: [[19, 38.8], [45, 38.8]] },
+    ],
+    traps: [
+      [],
+      [{ draw: 'road', pts: [[19, 1.2], [45, 1.2]] }],
+      [
+        { stop: 'pier', at: [24.5, 14] }, { stop: 'pier', at: [40.5, 14] }, { line: 'ferry', stops: [[24.5, 14], [40.5, 14]], vehicles: 2 },
+        { stop: 'pier', at: [24.5, 26] }, { stop: 'pier', at: [40.5, 26] }, { line: 'ferry', stops: [[24.5, 26], [40.5, 26]], vehicles: 2 },
+      ],
+    ],
   },
 ];
