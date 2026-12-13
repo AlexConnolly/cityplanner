@@ -180,6 +180,7 @@ export class Sim {
   private boxes = new Map<number, Move[]>(); // junction node -> movements still in the box
   /** Junction node -> cars its roundabout ring holds. Cars there give way only to cars heading for the same exit. */
   private roundabouts = new Map<number, number>();
+  private jamAhead = new Map<number, number>();
   stopWait = new Map<number, Person[]>();
   access = new Map<number, EdgePos[]>(); // building id -> every road its cars may arrive by
   exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
@@ -209,6 +210,7 @@ export class Sim {
     }
     this.setupLines();
     this.spawnPeople();
+    if (cfg.carChoice) this.forecastJams();
   }
 
   // ---------------------------------------------------------------- setup
@@ -219,6 +221,52 @@ export class Sim {
       const depart = c.fan ? (c.k / this.cfg.fans!) * (this.cfg.fanSpread ?? FAN_SPREAD) + this.rnd() * 1.5 : c.ev ? c.ev.at + (c.k / c.ev.workers) * 6 : (c.k / c.office.workers) * this.cfg.departSpread + this.rnd() * 1.5;
       this.people.push(this.newPerson(id++, c.office, c.home, c.drives, depart, !!c.fan));
     }
+  }
+
+  /** Drivers know their city's rush hour: where more of them share a link than a lane carries in the departure window, it queues by this many minutes at the end of it. Settled over a few rounds, as drivers who would rather walk, ride or cycle drop out. */
+  private forecastJams() {
+    const W = Math.max(1, this.cfg.departSpread), pairs = new Map<string, { r?: Route; alt: number }>();
+    const ds: { links: Link[]; car: number; alt: number; at: number; office: number }[] = [];
+    for (const p of this.people) {
+      if (!p.drives || p.fan) continue;
+      const k = p.office.id + ':' + p.home.id;
+      let c = pairs.get(k);
+      if (!c) {
+        const walkT = this.walk.timeFrom(this.walk.field('b' + p.home.id, p.home.door), p.office.door) / this.walkF;
+        c = { r: this.carRoutes(p)[0], alt: Math.min(walkT <= 20 ? walkT : 20 + (walkT - 20) * 1.4, this.transitPlan(p, p.office.door, true)?.t ?? Infinity) };
+        pairs.set(k, c);
+      }
+      if (!c.r) continue;
+      const bike = p.bike ? this.bikePlan(p, p.office.door, true)?.t ?? Infinity : Infinity;
+      ds.push({ links: c.r.links, car: (c.r.time / this.carF + 1.5) * 1.2, alt: Math.min(c.alt, bike), at: Math.min(1, p.depart / W), office: p.office.id });
+    }
+    let jam = new Map<number, number>();
+    for (let round = 0; round < 4; round++) {
+      // a link fills no faster than the office exits feeding it can empty
+      const load = new Map<number, number>(), span = new Map<number, number>(), drivers = new Map<number, number>(), go: typeof ds = [];
+      for (const d of ds) {
+        let m = 0;
+        for (const l of d.links) m = Math.max(m, jam.get(l.id) ?? 0);
+        if (d.car + m * d.at * 1.2 > d.alt) continue;
+        go.push(d);
+        drivers.set(d.office, (drivers.get(d.office) ?? 0) + 1);
+      }
+      for (const d of go) {
+        const drain = drivers.get(d.office)! / (2.4 * Math.max(1, this.exits.get(d.office)?.length ?? 1));
+        for (const l of d.links) { load.set(l.id, (load.get(l.id) ?? 0) + 1); span.set(l.id, Math.max(span.get(l.id) ?? W, drain)); }
+      }
+      const next = new Map<number, number>();
+      for (const [id, n] of load) { const m = n / LANE_RATE - span.get(id)!; if (m > 0) next.set(id, m); }
+      if (round) for (const id of new Set([...jam.keys(), ...next.keys()])) next.set(id, ((jam.get(id) ?? 0) + (next.get(id) ?? 0)) / 2);
+      jam = next;
+    }
+    this.jamAhead = jam;
+  }
+
+  private jamOn(r: Route) {
+    let m = 0;
+    for (const l of r.links) m = Math.max(m, this.jamAhead.get(l.id) ?? 0);
+    return m * Math.min(1, this.t / Math.max(1, this.cfg.departSpread));
   }
 
   private newPerson(id: number, office: Building, home: Building, drives: boolean, depart: number, fan: boolean): Person {
@@ -283,7 +331,7 @@ export class Sim {
         if (r) {
           // a queue for the car park exits shows up as extra minutes before the drive even starts
           const queue = this.people.reduce((n, q) => n + (q.state === 'parkwait' && q.office === p.office ? 1 : 0), 0);
-          const c = (r.time / this.carF + 1.5 + queue / (2.4 * Math.max(1, this.exits.get(p.office.id)?.length ?? 1))) * 1.2;
+          const c = (r.time / this.carF + 1.5 + queue / (2.4 * Math.max(1, this.exits.get(p.office.id)?.length ?? 1)) + this.jamOn(r)) * 1.2;
           if (seen) { seen.car = c / 1.2; seen.carFelt = c; }
           if (!this.cfg.carChoice) return { legs: [{ k: 'drive' }], mode: 'car' };
           if (!best || c < best.cost) best = { legs: [{ k: 'drive' }], mode: 'car', cost: c };
@@ -1273,6 +1321,8 @@ function armAt(e: NetEdge, node: number) {
  * roads. Cars keep right, so a car enters on one side of its road and leaves on the other: the paths are chords between those
  * points round the junction, and two paths conflict when their chords cross or they share an exit.
  */
+/** Cars a minute a busy lane carries, junctions and merges included. */
+const LANE_RATE = 4.5;
 const sameDir = (x: number, y: number) => Math.abs(((x - y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 1e-6;
 
 export function movesConflict(a1: number, b1: number, a2: number, b2: number) {

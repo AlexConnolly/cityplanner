@@ -78,7 +78,7 @@ export const CHF: LevelDef[] = [
       { draw: 'road', pts: [[19, 8], [35, 8]] },
       { draw: 'road', pts: [[19, 8], [19, 11.5]] },
     ],
-    maxCo2: 7050,
+    maxCo2: 6750,
     limits: { vehicles: 1 },
     budget: 255000, star2: 246000, star3: 238000,
     tools: ['cycle', 'rail', 'station', 'line', 'solar', 'erase'],
