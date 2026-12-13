@@ -2,7 +2,7 @@ const { app, BrowserWindow, protocol, net, ipcMain, Menu } = require('electron')
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const DIST = path.join(__dirname, '..', 'dist');
+const DIST = path.join(__dirname, '..', 'dist-desktop');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 app.whenReady().then(() => {
@@ -16,7 +16,8 @@ app.whenReady().then(() => {
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1024, minHeight: 640,
     backgroundColor: '#24324a', title: 'Commuter Fever', show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: !process.env.CF_PERF },
+    // the game runs from the preload as V8 bytecode, so the preload shares the page's world; only bundled app:// files are ever loaded
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: false, sandbox: false, backgroundThrottling: !process.env.CF_PERF },
   });
   // CF_PERF=65,63: play each level's reference design at top speed in the hidden window and print frame times
   const perf = process.env.CF_PERF;
@@ -52,7 +53,7 @@ app.whenReady().then(() => {
     require('fs').writeFileSync(shot.replace(/\.png$/, '-sheet.png'), (await win.webContents.capturePage()).toPNG());
     probe.push(sheet);
     console.log('PROBE', JSON.stringify(probe));
-    win.webContents.executeJavaScript(`document.querySelector('[data-a=quit]').click()`);
+    app.quit();
   });
   else win.once('ready-to-show', () => { win.maximize(); win.show(); });
   win.webContents.on('before-input-event', (_e, i) => {

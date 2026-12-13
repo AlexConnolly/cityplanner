@@ -4,3 +4,4 @@ dist
 shots
 tests/scratch
 release
+dist-desktop/
