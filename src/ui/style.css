@@ -254,8 +254,11 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .picker-head { display: flex; align-items: center; gap: 16px; }
 .picker-head h2 { font-family: 'Pix'; margin: 0; font-size: 42px; font-weight: 400; flex: 1; }
 .career { display: flex; align-items: center; gap: 8px; font-family: 'Pix'; font-size: 22px; padding: 8px 14px; border-radius: 12px; background: var(--paper-2); }
-.chapters { display: flex; gap: 8px; margin: 16px 0 12px; }
-.chapter-tab { padding: 8px 16px; border-radius: 12px; font-family: 'Pix'; font-size: 21px; background: var(--paper-2); display: flex; gap: 8px; align-items: center; }
+.chapters { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; margin: 16px 0 12px; }
+.chapter-tab { padding: 6px 4px; border-radius: 12px; font-family: 'Pix'; background: var(--paper-2); display: flex; flex-direction: column; gap: 2px; align-items: center; justify-content: flex-start; min-width: 0; }
+.chapter-tab b { font-size: 24px; font-weight: 400; line-height: 1; height: 24px; display: flex; align-items: center; }
+.chapter-tab span { font-size: 16px; line-height: 1.05; text-align: center; min-height: 2.1em; display: flex; align-items: center; }
+.chapter-tab small { font-family: 'Nunito', sans-serif; font-size: 12px; font-weight: 800; opacity: 0.75; display: flex; align-items: center; gap: 3px; }
 .chapter-tab.on { background: var(--ink); color: #fff; }
 .chapter-tab.locked { opacity: 0.5; }
 .chapter-desc { color: var(--ink-soft); font-weight: 700; margin: 0 0 12px 2px; }

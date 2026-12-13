@@ -291,7 +291,7 @@ export class App {
         const ls = LEVELS.filter((l) => l.chapter === c.id);
         const open = ls.some((l) => unlocked(l.id));
         const got = ls.reduce((s, l) => s + (save.levels[l.id]?.stars ?? 0), 0);
-        return `<button class="chapter-tab ${c.id === this.pickerChapter ? 'on' : ''} ${open ? '' : 'locked'}" data-ch="${c.id}">${open ? '' : pixImg('lock', 'currentColor', 2)}${c.id}. ${c.name} <span style="opacity:.7;font-size:13px">${got}/${ls.length * 3}</span></button>`;
+        return `<button class="chapter-tab ${c.id === this.pickerChapter ? 'on' : ''} ${open ? '' : 'locked'}" data-ch="${c.id}"><b>${open ? c.id : pixImg('lock', 'currentColor', 2)}</b><span>${c.name}</span><small>${pixImg('star', open ? '#f6b93b' : 'currentColor', 1)} ${got}/${ls.length * 3}</small></button>`;
       }).join('')}</div>
       <p class="chapter-desc">${CHAPTERS[this.pickerChapter - 1].desc}</p>
       <div class="levels"></div>
