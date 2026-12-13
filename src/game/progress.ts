@@ -19,6 +19,8 @@ interface Save {
   designs: Record<number, PlanJSON>;
   settings: Settings;
   seenIntro: boolean;
+  /** The level played last: the career map opens on it, or on the next open one once it is cleared. */
+  last?: number;
 }
 
 const KEY = 'cityplanner.save.v1';

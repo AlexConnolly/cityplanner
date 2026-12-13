@@ -412,19 +412,28 @@ function locateOnEdges(plan: Plan, x: number, y: number, kind: LineKind) {
 }
 
 /** Erase all line pieces within r of (x, y). Returns refund. */
-export function eraseAt(world: World, plan: Plan, x: number, y: number, r: number): number {
+/** Erase stops and track near (x, y). With top set, only the highest layer goes: a stop over its track, a raised line over the ground. */
+export function eraseAt(world: World, plan: Plan, x: number, y: number, r: number, top = false): number {
   const net = plan.net;
   let refund = 0;
-  for (const s of [...plan.stops.values()]) {
-    if (Math.hypot(s.x - x, s.y - y) < r + 0.15) refund += removeStop(plan, s.id);
-  }
+  const stops = [...plan.stops.values()].filter((s) => Math.hypot(s.x - x, s.y - y) < r + 0.15);
+  for (const s of stops) refund += removeStop(plan, s.id);
+  if (top && stops.length) { tidy(world, plan); return Math.max(0, Math.round(refund / 10) * 10); }
+  const hits: { e: NetEdge; s0: number; s1: number; h: number }[] = [];
   for (const e of [...net.edges.values()]) {
     if (e.locked) continue;
-    let s0 = Infinity, s1 = -Infinity;
+    let s0 = Infinity, s1 = -Infinity, h = 0;
     for (let i = 0; i < e.pts.length; i++) {
-      if (Math.hypot(e.pts[i].x - x, e.pts[i].y - y) < r + HW[e.kind] * 0.5) { s0 = Math.min(s0, e.cum[i]); s1 = Math.max(s1, e.cum[i]); }
+      if (Math.hypot(e.pts[i].x - x, e.pts[i].y - y) < r + HW[e.kind] * 0.5) { s0 = Math.min(s0, e.cum[i]); s1 = Math.max(s1, e.cum[i]); h = Math.max(h, e.pts[i].h); }
     }
-    if (s0 > s1) continue;
+    if (s0 <= s1) hits.push({ e, s0, s1, h });
+  }
+  // the top layer: the highest track, and of those at that height the kind built last
+  const topH = Math.max(0, ...hits.map((t) => t.h));
+  const level = hits.filter((t) => t.h >= topH - 0.3);
+  const topKind = level.reduce((a, t) => (t.e.id > a.e.id ? t : a), level[0])?.e.kind;
+  for (let { e, s0, s1, h } of hits) {
+    if (top && (h < topH - 0.3 || e.kind !== topKind)) continue;
     s0 = Math.max(0, s0 - SAMPLE);
     s1 = Math.min(e.len, s1 + SAMPLE);
     refund += edgeCost(world, e);

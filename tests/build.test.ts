@@ -113,6 +113,28 @@ describe('build', () => {
     expect(refund).toBeGreaterThan(800);
     expect(s.plan.net.edges.size).toBe(2);
   });
+  it('top-only erase takes the highest layer first, then the one under it', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 8], [20, 8]]);
+    expect(draw(s, 'rail', [[11, 2], [11, 16]], true).valid).toBe(true);
+    const kinds = () => [...s.plan.net.edges.values()].map((e) => e.kind).sort();
+    eraseAt(s.w, s.plan, 11, 8, 0.45, true);
+    expect(kinds()).toContain('road');
+    expect(kinds().filter((k) => k === 'rail').length).toBe(2);
+    expect(kinds().filter((k) => k === 'road').length).toBe(1);
+    eraseAt(s.w, s.plan, 11, 8, 0.45, true);
+    expect(kinds().filter((k) => k === 'road').length).toBe(2);
+  });
+  it('top-only erase at a level crossing takes the kind built last', () => {
+    const s = setup();
+    draw(s, 'road', [[2, 8], [20, 8]]);
+    draw(s, 'path', [[11, 2], [11, 16]]);
+    const len = (k: string) => [...s.plan.net.edges.values()].filter((e) => e.kind === k).reduce((n, e) => n + e.len, 0);
+    const road = len('road'), path = len('path');
+    eraseAt(s.w, s.plan, 11, 8, 0.45, true);
+    expect(len('road')).toBeCloseTo(road, 1);
+    expect(len('path')).toBeLessThan(path - 0.5);
+  });
   it('erasing everything leaves an empty network', () => {
     const s = setup();
     draw(s, 'road', [[2, 5], [6, 5]]);

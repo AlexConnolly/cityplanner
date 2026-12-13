@@ -12,6 +12,8 @@ import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
 import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, TransitParts, LostCause, stopName, weatherAt, Weather, Forecast, DOCK_BIKES } from '../sim/sim';
 import { STOP_COST, BASE_COST, HIRE_COST, planOffset } from '../sim/build';
 import { thumbnail } from './thumb';
+import { buildRegion, Region, ISLE_W, ISLE_H } from '../game/career';
+import { WalkGrid } from '../sim/walk';
 import { nightness } from '../render/renderer';
 
 type Screen = 'menu' | 'picker' | 'game';
@@ -54,6 +56,10 @@ export class App {
   fps = 60;
   fpsEl: HTMLElement | null = null;
   pickerChapter = 1;
+  private career: { g: Game; c: Region; walk?: WalkGrid; warming?: boolean } | null = null;
+  private regions = new Map<number, { g: Game; c: Region; walk?: WalkGrid; warming?: boolean }>();
+  private careerEl: HTMLElement | null = null;
+  private careerNav: ((d: number) => void) | null = null;
   modalOpen = false;
   private demoT = 0;
 
@@ -111,19 +117,39 @@ export class App {
     const dt = Math.min(0.1, (t - this.last) / 1000);
     this.last = t;
     this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
-    const g = this.game ?? this.demo;
+    const g = this.game ?? (this.screen === 'picker' && this.career ? this.career.g : this.demo);
     if (g) {
-      if (g === this.demo) this.updateDemo(dt);
+      if (g === this.demo || g === this.career?.g) this.updateDemo(g, dt);
       g.update(dt);
       g.render();
+      this.placeStations();
     }
     if (this.fpsEl) this.fpsEl.textContent = `${Math.round(this.fps)} fps`;
     this.updateAudio();
     requestAnimationFrame((tt) => this.loop(tt));
   }
 
-  private updateDemo(dt: number) {
-    const d = this.demo!;
+  private updateDemo(d: Game, dt: number) {
+    const cr = this.career;
+    if (cr && d === cr.g) {
+      if (d.sim?.done) d.stopRun();
+      if (d.phase === 'run' || cr.warming) return;
+      const sim = d.makeSim();
+      if (cr.walk) { sim.walk = cr.walk; d.start(sim); return; }
+      // first loop: build the walk fields a few at a time so the frame rate holds, then keep them for every later loop
+      cr.warming = true;
+      void (async () => {
+        const lost: Person[] = [];
+        for (let i = 0; i < sim.people.length; ) {
+          i = sim.checkReach(i, performance.now() + 4, lost);
+          if (i < sim.people.length) await new Promise(requestAnimationFrame);
+        }
+        cr.walk = sim.walk;
+        cr.warming = false;
+        if (d.phase !== 'run') d.start(sim);
+      })();
+      return;
+    }
     this.demoT += dt;
     // slow orbit-like drift over the showcase town
     const { W, H } = d.world;
@@ -148,6 +174,10 @@ export class App {
       if (this.modalOpen) {
         if (e.key === 'Escape') this.closeTopModal();
         return;
+      }
+      if (this.screen === 'picker' && this.careerNav) {
+        if (e.key === 'ArrowLeft' || e.key === 'a') this.careerNav(-1);
+        if (e.key === 'ArrowRight' || e.key === 'd') this.careerNav(1);
       }
       if (!this.game) return;
       if (e.key === 'Escape' && this.openGroup) { this.openGroup = null; this.renderToolbar(); return; }
@@ -269,64 +299,141 @@ export class App {
 
   // ------------------------------------------------------------------ picker
 
-  /** The career: chapters are stations on one metro line; the open chapter's levels are cards strung on its own coloured line. */
-  showPicker(chapter?: number) {
+  /** The level the career map opens on: the last one played, or once that is cleared the next open one after it. */
+  private careerTarget() {
+    const last = save.last !== undefined ? levelById(save.last) : undefined;
+    if (last && unlocked(last.id) && !save.levels[last.id]?.done) return last;
+    const from = last ? LEVELS.indexOf(last) + 1 : 0;
+    return [...LEVELS.slice(from), ...LEVELS.slice(0, from)].find((l) => unlocked(l.id) && !save.levels[l.id]?.done) ?? last ?? LEVELS[0];
+  }
+
+  /** The career: one island cluster per chapter, every level a stop on the road across it. */
+  showPicker() {
     this.screen = 'picker';
-    if (this.game) { this.game = null; this.showMenuBackground(); }
+    this.game = null;
     this.ui.innerHTML = '';
     this.ui.classList.remove('heat-mode');
-    const firstOpen = LEVELS.find((l) => unlocked(l.id) && !save.levels[l.id]?.done);
-    if (chapter) this.pickerChapter = chapter;
-    else if (firstOpen) this.pickerChapter = firstOpen.chapter;
+    const target = this.careerTarget();
     const stars = totalStars(), nr = nextRank(stars);
     const prev = [...RANKS].reverse().find(([n]) => n <= stars)?.[0] ?? 0;
     const hue = (id: number) => LINE_HUE[(id - 1) % LINE_HUE.length];
-    const chs = CHAPTERS.map((c) => {
-      const ls = LEVELS.filter((l) => l.chapter === c.id);
-      const open = ls.some((l) => unlocked(l.id));
-      const got = ls.reduce((s, l) => s + (save.levels[l.id]?.stars ?? 0), 0);
-      return `<button class="ch ${open ? '' : 'locked'} ${c.id === this.pickerChapter ? 'on' : ''}" data-ch="${c.id}" style="--c:${open ? hue(c.id) : '#3a4459'}">
-        <span class="ch-dot"><img src="${toolIcon(CH_ICON[c.id - 1], 2)}"><span>${open ? c.id : pixImg('lock', '#8a94a8', 2)}</span></span><span class="ch-n">${c.name}</span><span class="ch-s">${pixImg('star', open ? '#ffd23f' : '#5c6780', 1)}${got}/${ls.length * 3}</span></button>`;
-    }).join('');
+    const chOpen = (id: number) => LEVELS.some((l) => l.chapter === id && unlocked(l.id));
     const el = document.createElement('div');
-    el.className = 'screen career';
+    el.className = 'screen career world';
     el.innerHTML = `<div class="career-head">
         <button class="rbtn" data-a="back" title="Back">${pixImg('back', LT, 4)}</button>
-        <h1>Career</h1>
         <div class="rankbar dark"><span class="medal">${pixImg('star', INK, 3)}</span><b>${stars}</b><div><span>${rank(stars)}</span><i><em style="width:${nr ? ((stars - prev) / (nr.at - prev)) * 100 : 100}%"></em></i></div></div>
       </div>
-      <div class="chline">${chs}</div>
-      <div class="cards" style="--c:${hue(this.pickerChapter)}"></div>`;
+      <button class="side prev" data-d="-1"></button>
+      <button class="side next" data-d="1"></button>
+      <div class="chnav dark">${CHAPTERS.map((ch) => `<button class="nv ${chOpen(ch.id) ? '' : 'locked'}" data-ch="${ch.id}" style="--c:${chOpen(ch.id) ? hue(ch.id) : '#3a4459'}" data-name="${ch.name}"><img src="${toolIcon(CH_ICON[ch.id - 1], 2)}"><span class="nvn"></span></button>`).join('')}</div>
+      <div class="stations"></div>
+      <div class="peek hidden"></div>`;
     this.ui.appendChild(el);
-    const grid = el.querySelector('.cards')!;
-    LEVELS.filter((x) => x.chapter === this.pickerChapter).forEach((l, i) => {
-      const open = unlocked(l.id), p = save.levels[l.id];
-      const b = document.createElement('button');
-      b.className = `card ${open ? '' : 'locked'} ${p?.done ? 'done' : open ? 'new' : ''} ${l === firstOpen ? 'cur' : ''}`;
-      b.style.animationDelay = `${i * 35}ms`;
-      b.innerHTML = `<span class="cd-th"><span class="n">${levelNum(l)}</span>${open && !p?.done ? '<em>NEW</em>' : ''}${open ? '' : `<span class="lockico">${pixImg('lock', '#fff6e5', 5)}</span>`}</span>
-        <span class="cd-t">${l.name}</span>
-        <span class="cd-s">${[1, 2, 3].map((n) => pixImg('star', p && p.stars >= n ? '#ffd23f' : '#e6dccb', 3)).join('')}</span>`;
-      const th = b.querySelector('.cd-th') as HTMLElement;
-      requestAnimationFrame(() => { th.style.backgroundImage = `url(${thumbnail(l)})`; });
-      b.addEventListener('mouseenter', () => sfx('hover'));
-      b.addEventListener('click', () => {
-        if (!open) { sfx('invalid'); this.toast('Clear an earlier level to unlock this one'); return; }
-        sfx('click');
-        this.fade(() => this.startLevel(l));
+    this.careerEl = el;
+    const stations = el.querySelector('.stations') as HTMLElement, peek = el.querySelector('.peek') as HTMLElement;
+    let hideT = 0;
+    const show = (ch: number) => {
+      this.pickerChapter = ch;
+      let cr = this.regions.get(ch);
+      if (!cr) {
+        const c = buildRegion(ch);
+        const g = new Game(c.def, this.r, { changed() {}, tick() {}, finished() {}, toast() {}, tip() {} });
+        applySteps(g.world, g.plan, c.def, c.def.solution);
+        g.world.net = g.plan.net;
+        g.showcase = true;
+        g.speed = 1;
+        cr = { g, c };
+        this.regions.set(ch, cr);
+      }
+      this.career = cr;
+      const g = cr.g;
+      this.r.setWorld(g.world);
+      this.r.world.net = g.plan.net;
+      this.r.networkChanged();
+      const dpr = this.r.dpr, nativeW = (ISLE_W + ISLE_H) * 16 + 40, nativeH = (ISLE_W + ISLE_H) * 8 + 40;
+      const s = Math.max(1, Math.floor(Math.min((innerWidth - 160) * dpr / nativeW, (innerHeight - 210) * dpr / nativeH) * 4) / 4);
+      g.camTarget = { x: ISLE_W / 2, y: ISLE_H / 2, scale: s };
+      g.scaleF = s;
+      this.r.cam = { x: ISLE_W / 2, y: ISLE_H / 2, zoom: s / dpr };
+      stations.innerHTML = cr.c.nodes.map((n) => {
+        const l = levelById(n.id)!, p = save.levels[l.id], on = unlocked(l.id);
+        const cls = p?.done ? 'done' : on ? 'open' : 'locked';
+        return `<button class="stn here ${cls} ${l === target ? 'cur' : ''}" data-id="${l.id}" style="--c:${on ? hue(ch) : '#5c6780'}"><b>${levelNum(l)}</b>${p?.done ? `<span class="sd">${[1, 2, 3].map((k) => `<i class="${p.stars >= k ? 'on' : ''}"></i>`).join('')}</span>` : ''}<span class="nm ${n.below ? 'below' : ''}">${l.name}</span></button>`;
+      }).join('');
+      stations.style.animation = 'none'; void stations.offsetWidth; stations.style.animation = '';
+      const ls = LEVELS.filter((l) => l.chapter === ch), got = ls.reduce((t, l) => t + (save.levels[l.id]?.stars ?? 0), 0);
+      el.querySelectorAll<HTMLElement>('.nv').forEach((b) => {
+        const on = +b.dataset.ch! === ch;
+        b.classList.toggle('on', on);
+        (b.querySelector('.nvn') as HTMLElement).innerHTML = on ? `<b>${CHAPTERS[ch - 1].name}</b><span>${pixImg('star', '#ffd23f', 2)} ${got}/${ls.length * 3}</span>` : '';
       });
-      grid.appendChild(b);
-    });
+      // each side button shows the region it leads to
+      for (const [sel, n] of [['.prev', ch - 1], ['.next', ch + 1]] as const) {
+        const b = el.querySelector(sel) as HTMLElement, info = CHAPTERS[n - 1];
+        b.classList.toggle('gone', !info);
+        if (!info) continue;
+        const open = chOpen(n);
+        b.classList.toggle('locked', !open);
+        b.classList.toggle('new', open && !LEVELS.some((l) => l.chapter === n && save.levels[l.id]?.done));
+        b.style.setProperty('--c', open ? hue(n) : '#5c6780');
+        b.innerHTML = `<span class="ar">${pixImg('back', LT, 3)}</span><span class="si"><img src="${toolIcon(CH_ICON[n - 1], 2)}">${open ? '' : `<i>${pixImg('lock', LT, 3)}</i>`}</span><b>${info.name}</b>`;
+      }
+      stations.querySelectorAll<HTMLElement>('.stn').forEach((b) => {
+        const l = levelById(+b.dataset.id!)!;
+        b.addEventListener('mouseenter', () => {
+          clearTimeout(hideT);
+          sfx('hover');
+          const p = save.levels[l.id], on = unlocked(l.id);
+          peek.innerHTML = `<div class="card ${on ? '' : 'locked'}"><span class="cd-th" style="background-image:url(${thumbnail(l)})"><span class="n">${levelNum(l)}</span>${on && !p?.done ? '<em>NEW</em>' : ''}${on ? '' : `<span class="lockico">${pixImg('lock', '#fff6e5', 5)}</span>`}</span><span class="cd-t">${l.name}</span><span class="cd-s">${[1, 2, 3].map((k) => pixImg('star', p && p.stars >= k ? '#ffd23f' : '#e6dccb', 3)).join('')}</span></div>`;
+          const r = b.getBoundingClientRect(), right = r.left > innerWidth - 330;
+          peek.style.left = `${right ? r.left - 284 : r.right + 16}px`;
+          peek.style.top = `${Math.min(innerHeight - 270, Math.max(90, r.top - 110))}px`;
+          peek.classList.remove('hidden');
+          peek.style.animation = 'none'; void peek.offsetWidth; peek.style.animation = '';
+        });
+        b.addEventListener('mouseleave', () => { hideT = window.setTimeout(() => peek.classList.add('hidden'), 100); });
+        b.addEventListener('click', () => {
+          if (!unlocked(l.id)) { sfx('invalid'); this.toast('Clear an earlier level to unlock this one'); return; }
+          sfx('click');
+          this.fade(() => this.startLevel(l));
+        });
+      });
+      peek.classList.add('hidden');
+      this.placeStations();
+    };
+    show(target.chapter);
+    this.careerNav = (d: number) => {
+      const n = this.pickerChapter + d;
+      if (n < 1 || n > CHAPTERS.length || n === this.pickerChapter) return;
+      if (!chOpen(n)) { sfx('invalid'); this.toast('Clear earlier levels to open this region'); return; }
+      sfx('click');
+      this.fade(() => show(n));
+    };
+    el.querySelectorAll<HTMLElement>('[data-d]').forEach((b) => b.addEventListener('click', () => this.careerNav!(+b.dataset.d!)));
+    el.querySelectorAll<HTMLElement>('.nv').forEach((b) => b.addEventListener('click', () => this.careerNav!(+b.dataset.ch! - this.pickerChapter)));
     this.bindButtons(el.querySelector('.career-head') as HTMLElement);
-    el.querySelector('[data-a=back]')!.addEventListener('click', () => this.fade(() => this.showMenu()));
-    el.querySelectorAll<HTMLElement>('.ch').forEach((t) => {
-      t.addEventListener('mouseenter', () => sfx('hover'));
-      t.addEventListener('click', () => {
-        if (t.classList.contains('locked')) { sfx('invalid'); this.toast('Clear earlier levels to open this chapter'); return; }
-        sfx('click');
-        this.showPicker(+t.dataset.ch!);
-      });
-    });
+    el.querySelector('[data-a=back]')!.addEventListener('click', () => this.fade(() => { this.showMenuBackground(); this.showMenu(); }));
+  }
+
+  /** Pin the career stations to the world as the camera moves. */
+  private placeStations() {
+    const el = this.careerEl, cr = this.career;
+    if (!el || !cr || this.screen !== 'picker') return;
+    const pos = cr.c.nodes.map((n) => this.r.worldToScreen(n.x, n.y));
+    const taken: number[][] = pos.map(([x, y]) => [x - 20, y - 20, x + 20, y + 30]);
+    const stns = [...el.querySelectorAll<HTMLElement>('.stn')];
+    stns.forEach((b, i) => { b.style.transform = `translate(${pos[i][0]}px, ${pos[i][1]}px)`; });
+    // name labels: the current stop first, then the rest in order; a label that would overlap one already shown waits for hover
+    const order = stns.map((_, i) => i).sort((a, b) => +stns[b].classList.contains('cur') - +stns[a].classList.contains('cur') || a - b);
+    for (const i of order) {
+      const nm = stns[i].querySelector('.nm') as HTMLElement;
+      const w = (nm.dataset.w ??= String(nm.offsetWidth + 8)), [x, y] = pos[i], top = y + (nm.classList.contains('below') ? 30 : -50);
+      const r = [x - +w / 2, top, x + +w / 2, top + 30];
+      const hit = taken.some((t) => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
+      nm.classList.toggle('hid', hit);
+      if (!hit) taken.push(r);
+    }
   }
 
   private showMenuBackground() {
@@ -337,6 +444,8 @@ export class App {
 
   startLevel(def: LevelDef, keepDesign = true) {
     this.screen = 'game';
+    save.last = def.id;
+    persist();
     this.ui.innerHTML = '';
     this.ui.classList.remove('heat-mode');
     const savedJ = keepDesign ? save.designs[def.id] : undefined;
@@ -650,7 +759,7 @@ export class App {
     });
     this.bindButtons(w);
     w.querySelector('[data-a=go]')!.addEventListener('click', () => { this.tip(0, 0, null); this.closeModal(w); });
-    w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
+    w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker()); });
     w.querySelector('[data-a=reset]')?.addEventListener('click', () => {
       delete save.designs[def.id];
       persist();
@@ -760,7 +869,7 @@ export class App {
         const at = pins[+b.dataset.show!];
         this.closeModal(w); g.stopRun(); g.pins = pins; g.focus(at.x, at.y);
       }));
-      w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(def.chapter)); });
+      w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker()); });
       w.querySelector('[data-a=next]')?.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.startLevel(next!)); });
     }
   }
@@ -856,7 +965,7 @@ export class App {
     w.querySelector('[data-a=resume]')!.addEventListener('click', close);
     w.querySelector('[data-a=restart]')!.addEventListener('click', () => { this.closeModal(w); delete save.designs[g.def.id]; persist(); this.startLevel(g.def, false); });
     w.querySelector('[data-a=settings]')!.addEventListener('click', () => this.settings());
-    w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker(g.def.chapter)); });
+    w.querySelector('[data-a=levels]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => this.showPicker()); });
     w.querySelector('[data-a=menu]')!.addEventListener('click', () => { this.closeModal(w); this.fade(() => { this.game = null; this.showMenuBackground(); this.showMenu(); }); });
   }
 
@@ -894,7 +1003,7 @@ export class App {
       const c = this.modal(`<h2>Reset progress?</h2><p>All stars and saved designs will be deleted.</p><div class="actions"><button class="btn" data-a="no">Cancel</button><button class="btn bad" data-a="yes">Reset</button></div>`);
       this.bindButtons(c);
       c.querySelector('[data-a=no]')!.addEventListener('click', () => this.closeModal(c));
-      c.querySelector('[data-a=yes]')!.addEventListener('click', () => { save.levels = {}; save.designs = {}; persist(); this.closeModal(c); this.closeModal(w); if (this.screen === 'menu') this.showMenu(); else if (this.screen === 'picker') this.showPicker(); });
+      c.querySelector('[data-a=yes]')!.addEventListener('click', () => { save.levels = {}; save.designs = {}; delete save.last; persist(); this.closeModal(c); this.closeModal(w); if (this.screen === 'menu') this.showMenu(); else if (this.screen === 'picker') this.showPicker(); });
     });
     w.querySelector('[data-a=done]')!.addEventListener('click', () => this.closeModal(w));
   }

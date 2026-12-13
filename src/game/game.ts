@@ -517,13 +517,21 @@ export class Game {
     return best;
   }
 
+  /** Where the brush last took something; nothing more goes there until the brush has left it. */
+  private erasedAt: { x: number; y: number } | null = null;
+
   private eraseUnderMouse() {
+    const { wx, wy } = this.mouse;
+    if (!this.erasing) this.erasedAt = null;
+    if (this.erasedAt && Math.hypot(wx - this.erasedAt.x, wy - this.erasedAt.y) < 0.6) return;
+    this.erasedAt = null;
     const before = this.cost();
     const hadStops = this.plan.stops.size, hadEdges = this.plan.net.edges.size, hadLines = this.plan.lines.size;
     const probe = this.plan.clone();
-    const refund = eraseAt(this.world, probe, this.mouse.wx, this.mouse.wy, 0.45);
+    const refund = eraseAt(this.world, probe, wx, wy, 0.45, true);
     const changed = probe.stops.size !== hadStops || probe.net.version !== this.plan.net.version || probe.lines.size !== hadLines || probe.net.edges.size !== hadEdges;
     if (!changed) return;
+    this.erasedAt = { x: wx, y: wy };
     if (!this.erasing) { this.snapshot(); this.erasing = true; }
     this.plan = probe;
     this.afterEdit();
