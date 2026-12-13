@@ -493,7 +493,7 @@ export class App {
     const g = this.game!, el = this.ui.querySelector('.incent') as HTMLElement | null;
     if (!el) return;
     const on = g.plan.hire, edit = g.phase === 'build';
-    el.innerHTML = `<h4>City incentives</h4><div class="line-row ${on ? 'on' : ''}"><div class="sw" style="background:#26a37a">${pixImg('bike', '#ffffff', 2)}</div><div class="nm">Cheap bike hire<div class="wait">Twice as many people hire a bike from a dock, and the ride feels cheaper. One-off ${fmtMoney(HIRE_COST)}.</div></div>${edit ? `<div class="veh"><button class="${on ? 'del' : 'add'}" data-hire>${on ? 'Cancel' : 'Fund it'}</button></div>` : on ? '<div class="veh">Funded</div>' : ''}</div>`;
+    el.innerHTML = `<div class="line-row ${on ? 'on' : ''}" title="Cheap bike hire: twice as many people hire a bike from a dock, and the ride feels cheaper. One-off ${fmtMoney(HIRE_COST)}."><div class="sw" style="background:#26a37a">${pixImg('bike', '#ffffff', 2)}</div><span class="lv"><b>×2</b></span><span class="lw">${pixImg('coin', '#c98a12', 2)}<b>${fmtMoney(HIRE_COST)}</b></span>${edit ? `<button class="${on ? 'edit on' : 'add'}" data-hire title="${on ? 'Cancel bike hire' : 'Fund bike hire'}">${pixImg(on ? 'check' : 'plus', on ? '#26a37a' : '#24324a', 2)}</button>` : on ? pixImg('check', '#26a37a', 2) : ''}</div>`;
     el.querySelector('[data-hire]')?.addEventListener('click', () => g.setHire(!on));
   }
 
@@ -506,19 +506,21 @@ export class App {
     if (!hasTransit || (!lines.length && g.phase !== 'build')) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const runs = g.runs;
-    el.innerHTML = `<h4>Lines</h4><div class="lines-sub">${lines.length ? 'Vehicles run back and forth. More vehicles, shorter waits.' : ''}</div>` + (lines.length ? lines.map((l) => {
+    el.innerHTML = lines.length ? lines.map((l) => {
       const run = runs.find((r) => r.line.id === l.id);
       const bad = run && !run.ok;
-      const name = l.mode === 'bus' ? 'Bus' : l.mode === 'train' ? 'Train' : l.mode === 'intercity' ? 'Intercity' : l.mode === 'ferry' ? 'Ferry' : 'Flight';
       const loop = l.stops.length > 2 && l.stops[0] === l.stops[l.stops.length - 1];
       const n = loop ? l.stops.length - 1 : l.stops.length;
       const [one, many] = VEHICLE_WORD[l.mode];
-      const wait = run && run.ok && isFinite(run.headway) ? ` · one every ${Math.max(1, Math.round(run.headway))} min` : '';
+      const wait = run && run.ok && isFinite(run.headway) ? `<span class="lw" title="One ${one} every ${Math.max(1, Math.round(run.headway))} min">${pixImg('clock', '#5b6b84', 2)}<b>${Math.max(1, Math.round(run.headway))}</b><small>min</small></span>` : '';
+      const col = LINE_COLORS[l.color % LINE_COLORS.length];
       const edit = g.phase === 'build' && !l.locked;
-      return `<div class="line-row ${bad ? 'bad' : ''} ${edit && l.vehicles === 1 && !bad ? 'one' : ''}" title="${bad ? 'Line ' + run!.problem : ''}"><div class="sw" style="background:${LINE_COLORS[l.color % LINE_COLORS.length]}">${pixImg(LINE_ICON[l.mode], '#ffffff', 2)}</div>
-        <div class="nm">${name} · ${n} stops${loop ? ' · loop' : ''}<div class="wait">${l.vehicles} ${l.vehicles === 1 ? one : many}${wait}</div>${bad ? `<div style="color:var(--bad-d);font-size:12px">${run!.problem}</div>` : ''}${run?.note ? `<div style="color:var(--accent-ink);font-size:12px">${run.note}</div>` : ''}</div>
-        ${edit ? `<div class="veh"><button data-v="${l.id}" data-d="-1" title="Remove a ${one}">${pixImg('minus', '#24324a', 2)}</button><button class="add" data-v="${l.id}" data-d="1" title="${fmtMoney(VEHICLE_COST[l.mode])} each">+ ${one}</button><button class="edit ${g.editingLine === l.id ? 'on' : ''}" data-edit="${l.id}" title="Add or remove stops">Edit</button><button class="del" data-del="${l.id}" title="Delete line">${pixImg('cross', '#b63b33', 2)}</button></div>` : ''}</div>`;
-    }).join('') : `<div class="lines-empty"><img src="${toolIcon('line', 2)}"><span>No lines yet. Place stops, pick <b>Lines (L)</b>, then click a stop at each end.</span></div>`);
+      return `<div class="line-row ${bad ? 'bad' : ''} ${edit && l.vehicles === 1 && !bad ? 'one' : ''}" title="${bad ? 'Line ' + run!.problem : ''}"><div class="sw" style="background:${col}">${pixImg(LINE_ICON[l.mode], '#ffffff', 2)}</div>
+        <span class="ld ${loop ? 'loop' : ''}" title="${n} stops${loop ? ', loop' : ''}" style="--c:${col}">${'<i></i>'.repeat(Math.min(n, 6))}</span>
+        <span class="lv" title="${l.vehicles} ${l.vehicles === 1 ? one : many}">${edit ? `<button data-v="${l.id}" data-d="-1" title="Remove a ${one}">${pixImg('minus', '#24324a', 2)}</button>` : ''}<b>×${l.vehicles}</b>${edit ? `<button class="add" data-v="${l.id}" data-d="1" title="Add a ${one}: ${fmtMoney(VEHICLE_COST[l.mode])}">${pixImg('plus', '#24324a', 2)}</button>` : ''}</span>
+        ${wait}${bad ? `<span class="lp" title="${run!.problem}">${pixImg('warn', '#b63b33', 2)}</span>` : ''}${run?.note ? `<span class="lp" title="${run.note}">${pixImg('info', '#c98a12', 2)}</span>` : ''}
+        ${edit ? `<span class="le"><button class="edit ${g.editingLine === l.id ? 'on' : ''}" data-edit="${l.id}" title="Add or remove stops">${pixImg('pencil', '#24324a', 2)}</button><button class="del" data-del="${l.id}" title="Delete line">${pixImg('cross', '#b63b33', 2)}</button></span>` : ''}</div>`;
+    }).join('') : `<div class="lines-empty"><img src="${toolIcon('line', 2)}"><span>No lines yet. Place stops, pick <b>Lines (L)</b>, then click a stop at each end.</span></div>`;
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => g.setVehicles(+(b as HTMLElement).dataset.v!, +(b as HTMLElement).dataset.d!)));
     el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => g.deleteLine(+(b as HTMLElement).dataset.del!)));
     el.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => g.editLine(+(b as HTMLElement).dataset.edit!)));

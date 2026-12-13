@@ -154,21 +154,23 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .undo button { width: 44px; height: 40px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
 .undo button:hover { background: var(--paper-2); }
 .lines { margin-bottom: 46px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.lines h4 { margin: 0; font-family: 'Pix'; font-size: 20px; font-weight: 400; display: flex; justify-content: space-between; align-items: center; }
+.line-row .ld { display: flex; align-items: center; gap: 5px; padding: 3px 6px; position: relative; }
+.line-row .ld::before { content: ''; position: absolute; left: 8px; right: 8px; top: 50%; height: 3px; margin-top: -1.5px; background: var(--c); }
+.line-row .ld.loop { border: 3px solid var(--c); border-radius: 12px; padding: 0 3px; }
+.line-row .ld i { position: relative; width: 9px; height: 9px; border-radius: 50%; background: #fff; border: 3px solid var(--c); }
+.line-row .lv { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.line-row .lv b, .line-row .lw b { font-family: 'Pix'; font-weight: 400; font-size: 20px; line-height: 1; min-width: 14px; text-align: center; }
+.line-row .lw { display: flex; align-items: center; gap: 3px; color: var(--ink-soft); }
+.line-row .lw small { font-size: 11px; font-weight: 800; }
+.line-row .le, .line-row .lp { display: flex; align-items: center; gap: 4px; }
+.line-row button { width: 24px; height: 24px; border-radius: 7px; background: var(--paper); box-shadow: 0 2px 0 var(--edge); display: flex; align-items: center; justify-content: center; }
+.line-row button.add { background: var(--accent); box-shadow: 0 2px 0 var(--accent-d); }
+.line-row button.del { background: none; box-shadow: none; }
+.line-row button.edit.on { box-shadow: 0 0 0 3px var(--accent); }
 .line-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: var(--paper-2); }
 .line-row .sw { width: 30px; height: 24px; flex: none; border-radius: 6px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
-.line-row .wait { font-size: 12px; font-weight: 700; color: var(--ink-soft); white-space: nowrap; }
 .line-row.one { outline: 3px solid var(--accent); }
-.line-row .veh button.add { width: auto; padding: 0 8px; background: var(--accent); box-shadow: 0 2px 0 var(--accent-d); font-family: 'Nunito'; font-weight: 900; font-size: 13px; color: var(--ink); white-space: nowrap; }
-.line-row .veh button.del { background: none; box-shadow: none; }
-.line-row .veh button.edit { width: auto; padding: 0 7px; font-family: 'Nunito'; font-weight: 900; font-size: 12px; color: var(--ink); }
-.line-row .veh button.edit.on { box-shadow: 0 0 0 3px var(--accent); }
-.lines-sub { margin-top: -6px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
-.lines-sub:empty { display: none; }
 .lines-empty { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: var(--ink-soft); max-width: 300px; }
-.line-row .nm { flex: 1; font-weight: 800; font-size: 14px; }
-.line-row .veh { display: flex; align-items: center; gap: 4px; font-family: 'Pix'; }
-.line-row .veh button { width: 24px; height: 24px; border-radius: 7px; background: var(--paper); box-shadow: 0 2px 0 var(--edge); display: flex; align-items: center; justify-content: center; }
 .line-row.bad { outline: 2px solid var(--bad); }
 
 /* cursor tooltip */
@@ -315,7 +317,4 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .fc-strip { display: flex; justify-content: space-between; }
 .fc-strip > div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 800; color: var(--ink-soft); }
 .incent { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.incent h4 { margin: 0; font-family: 'Pix'; font-size: 20px; font-weight: 400; }
-.incent .wait { white-space: normal; }
 .incent .line-row.on { outline: 3px solid #26a37a; }
-.incent .veh button.del { width: auto; padding: 0 8px; font-family: 'Nunito'; font-weight: 900; font-size: 13px; color: var(--ink); }
