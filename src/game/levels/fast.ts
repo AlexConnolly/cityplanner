@@ -7,6 +7,12 @@ const L60 = (() => {
   return m.rows();
 })();
 
+const L61 = (() => {
+  const m = new MapB(70, 24, 61).line([[42, -1], [41, 12], [43, 25]], 3, '~', 0.5);
+  m.blob(16, 3, 4, 1.5, 'f').blob(30, 21, 5, 1.6, 'f').blob(55, 3, 5, 1.6, 'f').blob(64, 21, 3, 1.2, 'p').blob(34, 3, 3, 1.4, '^');
+  return m.rows();
+})();
+
 export const CHF: LevelDef[] = [
   {
     id: 60, chapter: 8, name: 'Express Lane',
@@ -54,6 +60,53 @@ export const CHF: LevelDef[] = [
       { stop: 'station', at: [7.5, 15] },
       { stop: 'station', at: [48, 15] },
       { line: 'train', stops: [[7.5, 15], [48, 15]], vehicles: 2 },
+    ]],
+  },
+  {
+    id: 61, chapter: 8, name: 'Zero Carbon',
+    blurb: 'The council wants the cleanest rush hour yet. Bikes for the near town, a train for the far one, and clean power for the rest.',
+    map: L61,
+    buildings: [
+      ['office', 4, 8.7, 2, 2, 120], ['office', 4, 12.3, 2, 2, 120],
+      ...street('house', 20, 8, 6, 2.6, 10),
+      ...street('apartment', 55, 8, 3, 3, 20, 2, 2),
+    ],
+    prebuilt: [
+      { draw: 'road', pts: [[2, 11.5], [67, 11.5]] },
+      { draw: 'road', pts: [[53, 8], [53, 11.5]] },
+      { draw: 'road', pts: [[53, 8], [64, 8]] },
+      { draw: 'road', pts: [[19, 8], [35, 8]] },
+      { draw: 'road', pts: [[19, 8], [19, 11.5]] },
+    ],
+    maxCo2: 7050,
+    limits: { vehicles: 1 },
+    budget: 255000, star2: 246000, star3: 238000,
+    tools: ['cycle', 'rail', 'station', 'line', 'solar', 'erase'],
+    carShare: 1, carChoice: true,
+    bikeShare: 0.5,
+    hints: ['Bikes suit short trips, trains long ones.', 'Every bike takes a car off the busy road.', 'A solar farm cancels 600 kg.'],
+    solution: [
+      { draw: 'cycle', pts: [[3, 8.6], [3, 4.6]] },
+      { draw: 'cycle', pts: [[3, 4.6], [35, 4.6]] },
+      { draw: 'rail', pts: [[3, 16], [64, 16]] },
+      { stop: 'station', at: [7, 16] },
+      { stop: 'station', at: [58, 16] },
+      { line: 'train', stops: [[7, 16], [58, 16]], vehicles: 1 },
+      { stop: 'solar', at: [30, 20] },
+    ],
+    traps: [[], [
+      { draw: 'rail', pts: [[3, 16], [64, 16]] },
+      { stop: 'station', at: [7, 16] },
+      { stop: 'station', at: [58, 16] },
+      { line: 'train', stops: [[7, 16], [58, 16]], vehicles: 1 },
+      { stop: 'solar', at: [30, 20] },
+    ], [
+      { draw: 'cycle', pts: [[3, 8.6], [3, 4.6]] },
+      { draw: 'cycle', pts: [[3, 4.6], [35, 4.6]] },
+      { draw: 'rail', pts: [[3, 16], [64, 16]] },
+      { stop: 'station', at: [7, 16] },
+      { stop: 'station', at: [58, 16] },
+      { line: 'train', stops: [[7, 16], [58, 16]], vehicles: 1 },
     ]],
   },
 ];

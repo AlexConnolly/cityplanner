@@ -98,7 +98,7 @@ async def play(b, lvl):
         await pg.wait_for_function("app.game.phase === 'done'", polling=1000, timeout=180000)
         await pg.wait_for_timeout(3500)
         await pg.screenshot(path=f"shots/auto-{lvl}{tag}-result.png")
-        r = await pg.evaluate("(() => { const r = app.game.result; return { success: r.success, stars: r.stars, cost: r.cost, onTime: r.onTime, total: r.total, why: r.failReasons }; })()")
+        r = await pg.evaluate("(() => { const r = app.game.result; return { success: r.success, stars: r.stars, cost: r.cost, onTime: r.onTime, total: r.total, why: r.failReasons, by: r.byMode, edges: [...app.game.plan.net.edges.values()].filter(e => !e.locked).map(e => e.kind + ':' + e.pts[0].x.toFixed(1) + ',' + e.pts[0].y.toFixed(1) + '>' + e.pts[e.pts.length-1].x.toFixed(1) + ',' + e.pts[e.pts.length-1].y.toFixed(1)).join(' ') }; })()")
         return {"built": built, "warning": warn, "result": r}
 
     out = {}
