@@ -1473,8 +1473,8 @@ export const MOODS: Mood[] = ['switched', 'near', 'far', 'none'];
 export const MOOD_COL: Record<Mood, string> = { switched: '#2fbf71', near: '#f6b93b', far: '#e8543e', none: '#8a94a6' };
 const MOOD_LIFT = 10;
 export const TONE_COL: Record<Fact['tone'], string> = { red: '#d9473c', amber: '#e08a1e', blue: '#3a7bd5', ink: '#24324a', co2: '#7a5aa6' };
-const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60] };
-const ZONE_LABEL: Record<Exclude<ZoneRule, 'closure'>, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', noBuild: 'No building' };
+const ZONE_COL: Record<ZoneRule, number[]> = { noCars: [64, 140, 240], noRaised: [150, 100, 240], nature: [20, 170, 150], closure: [240, 130, 30], noBuild: [220, 70, 60], slow: [235, 190, 30] };
+const ZONE_LABEL: Record<Exclude<ZoneRule, 'closure'>, string> = { noCars: 'No cars', noRaised: 'No raised lines', nature: 'Protected nature', noBuild: 'No building', slow: 'Slow: half speed' };
 
 function isLoop(run: LineRun) {
   const s = run.line.stops;

@@ -58,7 +58,7 @@ export interface Building {
   door: Pt; // world point at the front door
 }
 
-export type ZoneRule = 'noCars' | 'noRaised' | 'nature' | 'closure' | 'noBuild';
+export type ZoneRule = 'noCars' | 'noRaised' | 'nature' | 'closure' | 'noBuild' | 'slow';
 export interface Zone {
   rule: ZoneRule;
   x0: number; y0: number; x1: number; y1: number; // tile rect, inclusive-exclusive

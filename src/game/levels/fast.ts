@@ -13,6 +13,11 @@ const L61 = (() => {
   return m.rows();
 })();
 
+const L68 = (() => {
+  const m = new MapB(72, 30, 68).blob(14, 4, 5, 2, 'f').blob(60, 26, 5, 2, 'f').blob(64, 4, 3, 1.5, 'p').blob(8, 26, 3, 1.5, 'p');
+  return m.rows();
+})();
+
 export const CHF: LevelDef[] = [
   {
     id: 60, chapter: 8, name: 'Express Lane',
@@ -108,5 +113,34 @@ export const CHF: LevelDef[] = [
       { stop: 'station', at: [58, 16] },
       { line: 'train', stops: [[7, 16], [58, 16]], vehicles: 1 },
     ]],
+  },
+  {
+    id: 68, chapter: 8, name: 'Bypass',
+    blurb: 'Everyone from the office park drives home through the middle of a busy little town, where the speed limit is low.',
+    map: L68,
+    zones: [{ rule: 'slow', x0: 18, y0: 3, x1: 52, y1: 23 }],
+    buildings: [
+      ['tower', 2, 12, 2, 2, 80], ['tower', 5.5, 12, 2, 2, 80], ['tower', 9, 12, 2, 2, 80],
+      ...street('apartment', 56, 15, 4, 3, 30, 2, 2),
+      ['office', 27.4, 5, 2, 2, 50], ['office', 40.8, 5, 2, 2, 50],
+      ...[19, 32.4, 43].flatMap((x0) => street('house', x0, 15, x0 === 32.4 ? 3 : 4, 2.2, 5)),
+      ...[30, 40].flatMap((x) => avenue('house', x, 17.2, 2, 2.2, 5)),
+    ],
+    prebuilt: [
+      { draw: 'road', pts: [[1, 15], [71.5, 15]] },
+      { draw: 'road', pts: [[1, 11], [13, 11]] },
+      { draw: 'road', pts: [[30, 4], [30, 22]] },
+      { draw: 'road', pts: [[40, 4], [40, 22]] },
+    ],
+    budget: 180000, star2: 155000, star3: 140000,
+    tools: ['road', 'highway', 'erase'],
+    carShare: 1,
+    hints: ['Roads in the yellow zone are slow, even new ones.', 'Start from the back road behind the offices and go round the town.'],
+    newThings: ['Slow zones: half speed on town roads'],
+    solution: [{ draw: 'highway', pts: [[13, 11], [16, 7], [16, 1.5], [53, 1.5], [55, 4], [55, 15]] }],
+    traps: [
+      [],
+      [{ draw: 'road', pts: [[13, 11], [51, 11], [53, 15]] }],
+    ],
   },
 ];

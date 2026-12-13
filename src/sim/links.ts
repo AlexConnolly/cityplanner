@@ -44,10 +44,18 @@ export interface Link {
   lanes: Veh[][];
   carBan: boolean;
   closure: { from: number; to: number; s0: number; s1: number } | null; // s0..s1: closed stretch along this link
+  slow: { s0: number; s1: number } | null; // stretch through a slow zone, where cars go at SLOW_F of full speed
   // congestion estimate
   tt: number;
   vSum: number;
   vN: number;
+}
+
+export const SLOW_F = 0.5;
+
+/** Minutes to drive a link with the road empty. */
+export function freeTime(l: Link) {
+  return (l.len + (l.slow ? (l.slow.s1 - l.slow.s0) * (1 / SLOW_F - 1) : 0)) / l.vmax;
 }
 
 export const SPEED = { road: 3.6, highway: 6.5, rail: 7, intercity: 7, path: 0, cycle: 0 };
@@ -67,13 +75,17 @@ export class LinkGraph {
       const cz = zones.find((z) => z.rule === 'closure' && e.pts.some((p) => p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1));
       let a = Infinity, b = -Infinity;
       if (cz) e.pts.forEach((p, i) => { if (p.x >= cz.x0 && p.x < cz.x1 && p.y >= cz.y0 && p.y < cz.y1) { a = Math.min(a, e.cum[i]); b = Math.max(b, e.cum[i]); } });
+      let sa = Infinity, sb = -Infinity;
+      if (e.kind === 'road') e.pts.forEach((p, i) => { if (zones.some((z) => z.rule === 'slow' && p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1)) { sa = Math.min(sa, e.cum[i]); sb = Math.max(sb, e.cum[i]); } });
       const mk = (dir: 1 | -1): Link => ({
         closure: cz ? { from: cz.from ?? 0, to: cz.to ?? 999, s0: dir === 1 ? a : e.len - b, s1: dir === 1 ? b : e.len - a } : null,
         id: id++, e, dir, from: dir === 1 ? e.a : e.b, to: dir === 1 ? e.b : e.a, len: e.len, vmax: SPEED[e.kind], kind: e.kind,
-        lanes: Array.from({ length: lanes }, () => []), carBan, tt: e.len / SPEED[e.kind], vSum: 0, vN: 0,
+        slow: sb > sa ? { s0: dir === 1 ? sa : e.len - sb, s1: dir === 1 ? sb : e.len - sa } : null,
+        lanes: Array.from({ length: lanes }, () => []), carBan, tt: 0, vSum: 0, vN: 0,
       });
       const pair = [mk(1), mk(-1)];
       for (const l of pair) {
+        l.tt = freeTime(l);
         this.links.push(l);
         if (!this.out.has(l.from)) this.out.set(l.from, []);
         this.out.get(l.from)!.push(l);

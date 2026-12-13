@@ -585,8 +585,8 @@ export class App {
     if (def.tools.includes('solar')) tile('leaf', '#26a37a', '−600', 'kg per solar', `A solar farm cancels 600 kg for ${fmtMoney(STOP_COST.solar)}. Offsets do nothing for traffic.`);
     if (def.tools.includes('wind')) tile('leaf', '#26a37a', '−1,200', 'kg per turbine', `A wind turbine cancels 1,200 kg for ${fmtMoney(STOP_COST.wind)}. Turbines stand only on windy ground.`);
     if (!def.forecast && def.weather && def.weather !== 'clear') tile(def.weather === 'fog' ? 'cloud' : def.weather, WX_COL[def.weather], WX_NAME[def.weather], 'all evening', WX_EFFECT[def.weather]);
-    const zone: Record<string, [string, string, string]> = { noCars: ['car', '#3b82f6', 'No cars'], noRaised: ['warn', '#7c4dff', 'No raised'], nature: ['leaf', '#14aa96', 'Protected'], noBuild: ['cross', '#e0534a', 'No building'] };
-    const zoneTip: Record<string, string> = { noCars: 'No cars in the blue zone (buses allowed).', noRaised: 'No raised structures in the purple zone.', nature: 'Protected nature in the teal zone: cross it raised.', noBuild: 'Nothing can be built in the red zone.' };
+    const zone: Record<string, [string, string, string]> = { noCars: ['car', '#3b82f6', 'No cars'], noRaised: ['warn', '#7c4dff', 'No raised'], nature: ['leaf', '#14aa96', 'Protected'], noBuild: ['cross', '#e0534a', 'No building'], slow: ['clock', '#d4a017', 'Slow'] };
+    const zoneTip: Record<string, string> = { noCars: 'No cars in the blue zone (buses allowed).', noRaised: 'No raised structures in the purple zone.', nature: 'Protected nature in the teal zone: cross it raised.', noBuild: 'Nothing can be built in the red zone.', slow: 'Cars drive at half speed on roads in the yellow zone. Highways are not slowed.' };
     for (const z of def.zones ?? []) {
       if (z.rule === 'closure') tile('warn', '#d36d1c', fmtTime(z.from ?? 0), (z.to ?? 999) < 90 ? `closed to ${fmtTime(z.to!)}` : 'roads close', 'Roads in the orange area close at this time.', 'lim');
       else tile(...zone[z.rule], 'zone', zoneTip[z.rule], 'lim');

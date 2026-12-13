@@ -2,7 +2,7 @@ import { World } from './world';
 import { Plan, TLine, Stop, LineMode, TRANSIT_STOP } from './plan';
 import { Building, Pt, Zone, T, NetEdge, RAIL } from './types';
 import { WalkGrid, WALK_SPEED, MinHeap } from './walk';
-import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route, JUNCTION_CLEAR } from './links';
+import { LinkGraph, Link, Veh, VehType, route, nearestEdgePos, EdgePos, Route, JUNCTION_CLEAR, SLOW_F, freeTime } from './links';
 import { sampleAt, segX, cumulative } from './geom';
 import { rng } from '../util';
 import { HeatLog, turnOf } from './heat';
@@ -928,7 +928,8 @@ export class Sim {
       }
     }
     const gap = limit - v.p;
-    const vt = Math.max(0, Math.min(v.vmax * (l.vmax / SPEED_ROAD_REF(l)), gap / 0.14));
+    const slowed = l.slow && v.p >= l.slow.s0 && v.p <= l.slow.s1 ? SLOW_F : 1;
+    const vt = Math.max(0, Math.min(v.vmax * (l.vmax / SPEED_ROAD_REF(l)) * slowed, gap / 0.14));
     const acc = v.type === 'car' ? 9 : v.type === 'bus' ? 5 : 3;
     v.v += Math.max(-40 * DT, Math.min(acc * DT, vt - v.v));
     if (v.v < 0) v.v = 0;
@@ -944,7 +945,7 @@ export class Sim {
     const co2 = v.type === 'car' ? v.v * DT : v.type === 'bus' ? v.v * DT * 2.5 : 0;
     this.co2 += co2;
     if (g === this.roads) {
-      const vfree = v.vmax * (l.vmax / SPEED_ROAD_REF(l));
+      const vfree = v.vmax * (l.vmax / SPEED_ROAD_REF(l)) * slowed;
       this.heat.road((l as any).heat ??= this.heat.edge(l.e), l.dir === 1 ? v.p : l.len - v.p, this.t, DT, Math.min(1, v.v / vfree), co2, v.type === 'bus');
     }
   }
@@ -1064,7 +1065,7 @@ export class Sim {
 
   private updateCongestion() {
     for (const g of [this.roads, this.rails]) for (const l of g.links) {
-      const free = l.len / l.vmax;
+      const free = freeTime(l);
       const avg = l.vN ? l.vSum / l.vN : l.vmax;
       const target = l.len / Math.max(0.3, avg);
       l.tt = l.tt * 0.5 + Math.max(free, target) * 0.5;
