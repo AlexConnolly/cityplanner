@@ -6,6 +6,11 @@ const L57 = (() => {
   return m.rows();
 })();
 
+const L58 = (() => {
+  const m = new MapB(60, 30, 58).blob(6, 25, 3.5, 2, 'f').blob(55, 4, 3, 1.6, 'f').blob(25, 25, 2.5, 1.4, 'p').blob(25, 5, 2.5, 1.3, 'p').blob(52, 25, 3, 1.5, 'f');
+  return m.rows();
+})();
+
 export const CHJ: LevelDef[] = [
   {
     id: 57, chapter: 4, name: 'Town Square',
@@ -31,5 +36,33 @@ export const CHJ: LevelDef[] = [
     newThings: ['Roundabouts: crossing flows keep moving'],
     solution: [{ stop: 'roundabout', at: [23, 15] }],
     traps: [[]],
+  },
+  {
+    id: 58, chapter: 4, name: 'Three Crossings',
+    blurb: 'Main Street crosses three side roads, and offices sit at both ends of town. Only one crossing really jams. Find it.',
+    map: L58,
+    buildings: [
+      ['tower', 2, 12.6, 2, 2, 64], ['tower', 5.5, 12.6, 2, 2, 64],
+      ['tower', 15.4, 1, 2, 2, 64], ['tower', 15.4, 4.5, 2, 2, 64],
+      ['tower', 41.4, 1, 2, 2, 64], ['tower', 41.4, 4.5, 2, 2, 64],
+      ...street('apartment', 49, 15, 3, 2.9, 15, 2, 2),
+      ...avenue('apartment', 18, 19.3, 3, 3.4, 15, 2, 2),
+      ...avenue('apartment', 31, 19.3, 3, 3.4, 15, 2, 2),
+      ...avenue('apartment', 31, 1.5, 3, 3.4, 15, 2, 2),
+      ...avenue('apartment', 44, 19.3, 3, 3.4, 15, 2, 2),
+    ],
+    prebuilt: [
+      { draw: 'road', pts: [[1, 15], [59.5, 15]] },
+      { draw: 'road', pts: [[18, 0.6], [18, 29.5]] },
+      { draw: 'road', pts: [[31, 0.6], [31, 29.5]] },
+      { draw: 'road', pts: [[44, 0.6], [44, 29.5]] },
+    ],
+    budget: 9000, star2: 6000, star3: 3000,
+    tools: ['road', 'roundabout', 'erase'],
+    carShare: 1,
+    departSpread: 16,
+    hints: ['Run it once, then open the heat view: the slow crossing glows.', 'The jam is where two big flows of offices meet head on.'],
+    solution: [{ stop: 'roundabout', at: [18, 15] }],
+    traps: [[], [{ stop: 'roundabout', at: [44, 15] }], [{ stop: 'roundabout', at: [31, 15] }, { stop: 'roundabout', at: [44, 15] }]],
   },
 ];
