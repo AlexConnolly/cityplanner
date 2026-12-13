@@ -22,7 +22,7 @@ async def main():
         for st in steps:
             k = st[0]
             if k == "closemodal":
-                await pg.click(".modal .btn.primary"); await pg.wait_for_timeout(400)
+                await pg.click(".modal [data-a=go]"); await pg.wait_for_timeout(400)
             elif k == "drag":
                 a = await scr(st[1], st[2]); c = await scr(st[3], st[4])
                 await pg.mouse.move(a[0], a[1]); await pg.mouse.down()

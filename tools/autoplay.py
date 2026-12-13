@@ -21,7 +21,7 @@ async def play(b, lvl):
     await pg.evaluate(f"(async () => {{ const m = await import('/src/game/levels/index.ts'); app.startLevel(m.levelById({lvl}), false); }})()")
     await pg.wait_for_timeout(900)
     await pg.screenshot(path=f"shots/auto-{lvl}-brief.png")
-    await pg.click(".modal .btn.primary"); await pg.wait_for_timeout(500)
+    await pg.click(".modal [data-a=go]"); await pg.wait_for_timeout(500)
     d = await pg.evaluate("({sol: app.game.def.solution, traps: app.game.def.traps || [], tools: app.game.def.tools})")
     order = await pg.evaluate("(async () => (await import('/src/game/level.ts')).NUMBERED_TOOLS)()")
     avail = [t for t in order if t in d["tools"]]

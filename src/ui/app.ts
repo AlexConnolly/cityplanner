@@ -2,8 +2,8 @@ import { Renderer } from '../render/renderer';
 import { Game, RunResult } from '../game/game';
 import { LevelDef, ToolId, applySteps, planFromJSON, VEHICLE_COST, TOOL_GROUPS } from '../game/level';
 import { LEVELS, CHAPTERS, levelById, levelNum, nextLevel } from '../game/levels';
-import { save, persist, record, totalStars, unlocked, rank, nextRank } from '../game/progress';
-import { pixImg, pixIcon, toolIcon, ToolIcon } from './icons';
+import { save, persist, record, totalStars, unlocked, rank, nextRank, RANKS } from '../game/progress';
+import { pixImg, pixIcon, toolIcon, ToolIcon, PIX } from './icons';
 import { audio, sfx } from '../audio';
 import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, worstPart } from '../game/analysis';
 import { HEAT_LIVE_LEVEL, HEAT_COL } from '../game/game';
@@ -83,9 +83,10 @@ export class App {
   /** Centre the toolbar between the undo strip and the go button; shrink it if it would touch either. */
   private fitBar() {
     const tb = this.ui.querySelector('#toolbar') as HTMLElement | null;
-    const undo = this.ui.querySelector('#side .undo'), go = this.ui.querySelector('#go');
-    if (!tb || !undo || !go) return;
-    const l = undo.getBoundingClientRect().right + 12, r = go.getBoundingClientRect().left - 12;
+    const side = this.ui.querySelector('#side'), go = this.ui.querySelector('#go');
+    if (!tb || !side || !go) return;
+    const sr = side.getBoundingClientRect();
+    const l = sr.width && sr.top > innerHeight - 200 ? sr.right + 12 : 16, r = go.childElementCount ? go.getBoundingClientRect().left - 12 : innerWidth - 16;
     tb.style.left = `${(l + r) / 2}px`;
     tb.style.transform = `translateX(-50%) scale(${Math.min(1, (r - l) / Math.max(1, tb.offsetWidth))})`;
   }
@@ -189,8 +190,7 @@ export class App {
   toast(msg: string, kind: 'info' | 'bad' = 'info') {
     if ([...this.toasts.children].some((c) => c.textContent === msg)) return;
     const t = document.createElement('div');
-    t.className = 'panel toast';
-    if (kind === 'bad') t.style.color = 'var(--bad-d)';
+    t.className = `toast ${kind}`;
     t.textContent = msg;
     this.toasts.appendChild(t);
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, 2200);
@@ -249,16 +249,16 @@ export class App {
     }
     const el = document.createElement('div');
     el.className = 'screen menu';
-    el.innerHTML = `
-      <div class="logo">Commuter <span>Fever</span></div>
-      <div class="tagline">Get everyone home by 6:30.</div>
-      <div class="menu-buttons">
-        <button class="btn primary big" data-a="play">${pixImg('play', '#24324a', 4)} Play</button>
-        <button class="btn big" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
-        <button class="btn big" data-a="credits">${pixImg('info', '#24324a', 3)} Credits</button>
-        ${window.desktop ? `<button class="btn big" data-a="quit">${pixImg('back', '#24324a', 3)} Quit</button>` : ''}
+    el.innerHTML = `${logo()}
+      <div class="menu-main">
+        <button class="play-big" data-a="play">${pixImg('play', INK, 5)} Play</button>
+        <div class="menu-icons">
+          <button class="rbtn" data-a="settings" title="Settings">${pixImg('gear', LT, 4)}</button>
+          <button class="rbtn" data-a="credits" title="Credits">${pixImg('speaker', LT, 4)}</button>
+          ${window.desktop ? `<button class="rbtn" data-a="quit" title="Quit">${pixImg('back', LT, 4)}</button>` : ''}
+        </div>
       </div>
-      <div class="menu-foot">${rank()} · ${totalStars()} ${pixImg('star', '#f6b93b', 2)}</div>`;
+      <div class="menu-rank"><span class="medal">${pixImg('star', INK, 3)}</span><b>${totalStars()}</b><span>${rank()}</span></div>`;
     this.ui.appendChild(el);
     this.bindButtons(el);
     el.querySelector('[data-a=play]')!.addEventListener('click', () => this.fade(() => this.showPicker()));
@@ -269,59 +269,64 @@ export class App {
 
   // ------------------------------------------------------------------ picker
 
+  /** The career: chapters are stations on one metro line; the open chapter's levels are cards strung on its own coloured line. */
   showPicker(chapter?: number) {
     this.screen = 'picker';
     if (this.game) { this.game = null; this.showMenuBackground(); }
     this.ui.innerHTML = '';
     this.ui.classList.remove('heat-mode');
-    const firstOpen = LEVELS.filter((l) => unlocked(l.id) && !save.levels[l.id]?.done)[0];
+    const firstOpen = LEVELS.find((l) => unlocked(l.id) && !save.levels[l.id]?.done);
     if (chapter) this.pickerChapter = chapter;
     else if (firstOpen) this.pickerChapter = firstOpen.chapter;
+    const stars = totalStars(), nr = nextRank(stars);
+    const prev = [...RANKS].reverse().find(([n]) => n <= stars)?.[0] ?? 0;
+    const hue = (id: number) => LINE_HUE[(id - 1) % LINE_HUE.length];
+    const chs = CHAPTERS.map((c) => {
+      const ls = LEVELS.filter((l) => l.chapter === c.id);
+      const open = ls.some((l) => unlocked(l.id));
+      const got = ls.reduce((s, l) => s + (save.levels[l.id]?.stars ?? 0), 0);
+      return `<button class="ch ${open ? '' : 'locked'} ${c.id === this.pickerChapter ? 'on' : ''}" data-ch="${c.id}" style="--c:${open ? hue(c.id) : '#3a4459'}">
+        <span class="ch-dot"><img src="${toolIcon(CH_ICON[c.id - 1], 2)}"><span>${open ? c.id : pixImg('lock', '#8a94a8', 2)}</span></span><span class="ch-n">${c.name}</span><span class="ch-s">${pixImg('star', open ? '#ffd23f' : '#5c6780', 1)}${got}/${ls.length * 3}</span></button>`;
+    }).join('');
     const el = document.createElement('div');
-    el.className = 'screen';
-    const stars = totalStars();
-    const nr = nextRank(stars);
-    el.innerHTML = `<div class="panel picker">
-      <div class="picker-head">
-        <button class="btn small" data-a="back">${pixImg('back', '#24324a', 3)}</button>
-        <h2>Choose a city</h2>
-        <div class="career">${rank(stars)} <span style="opacity:.6">·</span> ${stars} ${pixImg('star', '#f6b93b', 2)}${nr ? `<span style="font-size:13px;opacity:.7">&nbsp;${nr.at - stars} to ${nr.name}</span>` : ''}</div>
+    el.className = 'screen career';
+    el.innerHTML = `<div class="career-head">
+        <button class="rbtn" data-a="back" title="Back">${pixImg('back', LT, 4)}</button>
+        <h1>Career</h1>
+        <div class="rankbar dark"><span class="medal">${pixImg('star', INK, 3)}</span><b>${stars}</b><div><span>${rank(stars)}</span><i><em style="width:${nr ? ((stars - prev) / (nr.at - prev)) * 100 : 100}%"></em></i></div></div>
       </div>
-      <div class="chapters">${CHAPTERS.map((c) => {
-        const ls = LEVELS.filter((l) => l.chapter === c.id);
-        const open = ls.some((l) => unlocked(l.id));
-        const got = ls.reduce((s, l) => s + (save.levels[l.id]?.stars ?? 0), 0);
-        return `<button class="chapter-tab ${c.id === this.pickerChapter ? 'on' : ''} ${open ? '' : 'locked'}" data-ch="${c.id}"><b>${open ? c.id : pixImg('lock', 'currentColor', 2)}</b><span>${c.name}</span><small>${pixImg('star', open ? '#f6b93b' : 'currentColor', 1)} ${got}/${ls.length * 3}</small></button>`;
-      }).join('')}</div>
-      <p class="chapter-desc">${CHAPTERS[this.pickerChapter - 1].desc}</p>
-      <div class="levels"></div>
-    </div>`;
+      <div class="chline">${chs}</div>
+      <div class="cards" style="--c:${hue(this.pickerChapter)}"></div>`;
     this.ui.appendChild(el);
-    const grid = el.querySelector('.levels')!;
-    for (const l of LEVELS.filter((x) => x.chapter === this.pickerChapter)) {
-      const open = unlocked(l.id);
-      const p = save.levels[l.id];
+    const grid = el.querySelector('.cards')!;
+    LEVELS.filter((x) => x.chapter === this.pickerChapter).forEach((l, i) => {
+      const open = unlocked(l.id), p = save.levels[l.id];
       const b = document.createElement('button');
-      b.className = `lvl ${open ? '' : 'locked'}`;
-      const isNew = open && !p?.done;
-      b.innerHTML = `<div class="thumb"><span class="n">${levelNum(l)}</span>${isNew ? '<span class="badge">NEW</span>' : ''}${open ? '' : `<div class="lockico">${pixImg('lock', '#fff', 5)}</div>`}</div>
-        <div class="t">${l.name}</div>
-        <div class="s">${[1, 2, 3].map((i) => `<img class="pix ${p && p.stars >= i ? '' : 'off'}" src="${pixIcon('star', '#f6b93b', 3)}">`).join('')}</div>`;
-      const th = b.querySelector('.thumb') as HTMLElement;
+      b.className = `card ${open ? '' : 'locked'} ${p?.done ? 'done' : open ? 'new' : ''} ${l === firstOpen ? 'cur' : ''}`;
+      b.style.animationDelay = `${i * 35}ms`;
+      b.innerHTML = `<span class="cd-th"><span class="n">${levelNum(l)}</span>${open && !p?.done ? '<em>NEW</em>' : ''}${open ? '' : `<span class="lockico">${pixImg('lock', '#fff6e5', 5)}</span>`}</span>
+        <span class="cd-t">${l.name}</span>
+        <span class="cd-s">${[1, 2, 3].map((n) => pixImg('star', p && p.stars >= n ? '#ffd23f' : '#e6dccb', 3)).join('')}</span>`;
+      const th = b.querySelector('.cd-th') as HTMLElement;
       requestAnimationFrame(() => { th.style.backgroundImage = `url(${thumbnail(l)})`; });
-      if (open) b.addEventListener('click', () => { sfx('click'); this.fade(() => this.startLevel(l)); });
-      else b.addEventListener('click', () => { sfx('invalid'); this.toast('Clear an earlier level to unlock this one'); });
       b.addEventListener('mouseenter', () => sfx('hover'));
+      b.addEventListener('click', () => {
+        if (!open) { sfx('invalid'); this.toast('Clear an earlier level to unlock this one'); return; }
+        sfx('click');
+        this.fade(() => this.startLevel(l));
+      });
       grid.appendChild(b);
-    }
-    this.bindButtons(el.querySelector('.picker-head') as HTMLElement);
+    });
+    this.bindButtons(el.querySelector('.career-head') as HTMLElement);
     el.querySelector('[data-a=back]')!.addEventListener('click', () => this.fade(() => this.showMenu()));
-    el.querySelectorAll('.chapter-tab').forEach((t) => t.addEventListener('click', () => {
-      const ch = +(t as HTMLElement).dataset.ch!;
-      if (t.classList.contains('locked')) { sfx('invalid'); this.toast('Clear earlier levels to open this chapter'); return; }
-      sfx('click');
-      this.showPicker(ch);
-    }));
+    el.querySelectorAll<HTMLElement>('.ch').forEach((t) => {
+      t.addEventListener('mouseenter', () => sfx('hover'));
+      t.addEventListener('click', () => {
+        if (t.classList.contains('locked')) { sfx('invalid'); this.toast('Clear earlier levels to open this chapter'); return; }
+        sfx('click');
+        this.showPicker(+t.dataset.ch!);
+      });
+    });
   }
 
   private showMenuBackground() {
@@ -352,28 +357,33 @@ export class App {
     const g = this.game!;
     const def = g.def;
     const ui = this.ui;
+    const show = def.showTime ?? SHOW_TIME;
     ui.innerHTML = `
-      <div id="hud-top">
-        <div class="panel chip level-chip"><div class="lv-num">Level ${levelNum(def)} · ${CHAPTERS[def.chapter - 1].name}</div><div class="lv-name">${def.name}</div><div class="lv-goal">Get ${this.workerCount(def)} workers home by 6:30 PM${def.fans ? `<br>Get ${def.fans} fans to the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` : ''}</div><div class="lv-join hidden"></div></div>
-        <div class="spacer"></div>
-        <div class="panel chip clock"><div class="row"><div class="time"></div>${def.forecast ? '<div class="wx"></div>' : ''}<div class="counts"><div class="home"></div>${def.fans ? '<div class="fan"></div>' : ''}</div></div><div class="bar"><div class="fill t"></div>${wetBands(def.forecast)}${def.fans && (def.showTime ?? SHOW_TIME) < DEADLINE ? `<div class="mark show" style="left:${((def.showTime ?? SHOW_TIME) / DEADLINE) * 100}%" title="The show starts at ${fmtTime(def.showTime ?? SHOW_TIME)}"></div>` : ''}</div><div class="bar"><div class="fill home h"></div></div>${def.fans ? '<div class="bar"><div class="fill fan f"></div></div>' : ''}</div>
-        <div class="panel chip budget"><div class="row"><div class="spent"></div><div class="of">of ${fmtMoney(def.budget)}</div></div>
-          <div class="bar"><div class="fill b"></div><div class="mark" style="left:${(def.star3 / def.budget) * 100}%"></div><div class="mark" style="left:${(def.star2 / def.budget) * 100}%"></div></div>
-          <div class="stars"><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star3)}</span><span>${pixImg('star', '#f6b93b', 2)}${pixImg('star', '#f6b93b', 2)} ≤ ${short(def.star2)}</span></div>
-          <div class="extra"></div></div>
-        <button class="btn icon-btn" data-a="menu" title="Menu (Esc)">${pixImg('gear', '#24324a', 4)}</button>
+      <div id="hud-top" class="dark">
+        <span class="lv-badge" style="background:${LINE_HUE[(def.chapter - 1) % LINE_HUE.length]}">${levelNum(def)}</span><span class="lv-name">${def.name}</span>
+        <i class="hsep"></i>
+        <span class="time"></span>${def.forecast ? '<span class="wx"></span>' : ''}
+        <div class="tl" title="Everyone home by 6:30 PM"><div class="fill t"></div>${wetBands(def.forecast)}${def.fans && show < DEADLINE ? `<i class="mark show" style="left:${(show / DEADLINE) * 100}%" title="The show starts at ${fmtTime(show)}"></i>` : ''}<span class="flag">${pixImg('flag', '#e5484d', 2)}</span></div>
+        <span class="hn" title="Workers home">${pixImg('house', '#2fbf71', 3)}<b class="home-n"></b><small>/${this.workerCount(def)}</small></span>
+        ${def.fans ? `<span class="hn fan" title="Fans at the show by ${fmtTime(show)}">${pixImg('star', '#a77be6', 3)}<b class="fan-n"></b><small>/${def.fans}</small></span>` : ''}
+        <i class="hsep"></i>
+        <div class="hbud" title="3 stars at ${fmtMoney(def.star3)} or less, 2 stars at ${fmtMoney(def.star2)} or less"><div class="row"><b class="spent"></b><small>/ ${short(def.budget)}</small></div>
+          <div class="bbar"><div class="fill b"></div><i class="s3" style="left:${(def.star3 / def.budget) * 100}%"></i><i class="s2" style="left:${(def.star2 / def.budget) * 100}%"></i></div></div>
+        <div class="extra"></div>
       </div>
-      <div id="side">${def.incentives ? '<div class="panel incent"></div>' : ''}<div class="panel lines hidden"></div><div class="panel undo"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', '#24324a', 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', '#24324a', 3)}</button><button data-a="clear" title="Clear design (undo brings it back)">${pixImg('bin', '#24324a', 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', '#24324a', 3)}</button></div></div>
+      <button class="rbtn dark" id="menu-btn" data-a="menu" title="Menu (Esc)">${pixImg('gear', LT, 4)}</button>
+      <div id="rail" class="dark"><button data-a="undo" title="Undo (Ctrl+Z)">${pixImg('undo', LT, 3)}</button><button data-a="redo" title="Redo (Ctrl+Y)">${pixImg('redo', LT, 3)}</button><button data-a="clear" title="Clear design (undo brings it back)">${pixImg('bin', LT, 3)}</button><button data-a="info" title="Level briefing">${pixImg('info', LT, 3)}</button></div>
+      <div id="side">${def.incentives ? '<div class="dark incent"></div>' : ''}<div class="dark lines hidden"></div></div>
       <div id="toolbar"></div>
       <div id="go"></div>
-      ${save.settings.showFps ? '<div id="fps" style="position:fixed;left:8px;top:110px;color:#fff;font-weight:800;text-shadow:0 1px 2px #000"></div>' : ''}`;
+      ${save.settings.showFps ? '<div id="fps" style="position:fixed;left:16px;top:84px;color:#fff;font-weight:800;text-shadow:0 1px 2px #000"></div>' : ''}`;
     this.fpsEl = ui.querySelector('#fps');
     ui.querySelector('[data-a=menu]')!.addEventListener('click', () => this.pauseMenu());
     ui.querySelector('[data-a=undo]')!.addEventListener('click', () => g.undo());
     ui.querySelector('[data-a=redo]')!.addEventListener('click', () => g.redo());
     ui.querySelector('[data-a=clear]')!.addEventListener('click', () => g.clear());
     ui.querySelector('[data-a=info]')!.addEventListener('click', () => this.briefing(def));
-    this.bindButtons(ui.querySelector('#hud-top') as HTMLElement);
+    this.bindButtons(ui.querySelector('#rail') as HTMLElement);
     this.refreshHud();
   }
 
@@ -384,30 +394,27 @@ export class App {
   refreshHud() {
     const g = this.game;
     if (!g) return;
-    this.refreshClock();
     const def = g.def;
     const cost = g.cost();
     const q = (s: string) => this.ui.querySelector(s) as HTMLElement | null;
-    const spent = q('.budget .spent');
-    if (spent) spent.textContent = fmtMoney(cost);
-    const bf = q('.budget .fill.b');
+    const spent = q('#hud-top .spent');
+    if (spent) { spent.textContent = short(cost); spent.classList.toggle('over', cost > def.budget); }
+    const bf = q('#hud-top .fill.b');
     if (bf) { bf.style.width = `${Math.min(100, (cost / def.budget) * 100)}%`; bf.classList.toggle('over', cost > def.budget); }
-    const join = q('.level-chip .lv-join'), js = g.joinStats();
-    if (join) {
-      join.classList.toggle('hidden', !js);
-      if (js) join.innerHTML = `<span class="pin">${pixImg('car', '#24324a', 2)}</span><span><b>${js.n}/${js.m}</b> on a road</span>`;
-    }
-    const extra = q('.budget .extra');
+    q('#hud-top .s3')?.classList.toggle('lost', cost > def.star3);
+    q('#hud-top .s2')?.classList.toggle('lost', cost > def.star2);
+    const extra = q('#hud-top .extra');
     if (extra) {
-      const parts: string[] = [];
-      if (def.maxTrees !== undefined) parts.push(`${pixImg('leaf', '#26a37a', 2)} Trees cut ${g.treesCut()}/${def.maxTrees}`);
-      if (def.maxCo2 !== undefined) parts.push(`${pixImg('leaf', '#26a37a', 2)} <span class="co2"></span>`);
-      if (def.limits?.stops !== undefined) parts.push(`Stops ${g.stopsUsed()}/${def.limits.stops}`);
-      if (def.limits?.vehicles !== undefined) parts.push(`Vehicles ${g.vehiclesUsed()}/${def.limits.vehicles}`);
-      if (def.limits?.lines !== undefined) parts.push(`Lines ${g.plan.lines.size}/${def.limits.lines}`);
-      for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) parts.push(`${cap(k)} ${g.tilesUsed(k as any).toFixed(0)}/${v} tiles`);
-      extra.innerHTML = parts.map((p) => `<div style="font-size:12px;font-weight:800;color:var(--ink-soft);display:flex;gap:4px;align-items:center">${p}</div>`).join('');
+      const parts: [string, string, number, number][] = [];
+      if (def.maxTrees !== undefined) parts.push([pixImg('leaf', '#2fbf71', 2), 'Protected trees cut', g.treesCut(), def.maxTrees]);
+      if (def.limits?.stops !== undefined) parts.push([pixImg('bus' in PIX ? 'bus' : 'warn', '#ffd23f', 2), 'Stops', g.stopsUsed(), def.limits.stops]);
+      if (def.limits?.vehicles !== undefined) parts.push([pixImg('car', '#ffd23f', 2), 'Vehicles on lines', g.vehiclesUsed(), def.limits.vehicles]);
+      if (def.limits?.lines !== undefined) parts.push([pixImg('warn', '#ffd23f', 2), 'Lines', g.plan.lines.size, def.limits.lines]);
+      for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) parts.push([`<img class="pix" src="${toolIcon(TOOL_INFO[k as ToolId]?.icon ?? 'road', 1)}">`, `${cap(k)} tiles`, Math.round(g.tilesUsed(k as any)), v]);
+      extra.innerHTML = parts.map(([ic, t, n, m]) => `<span class="xc ${n > m ? 'over' : n === m ? 'full' : ''}" title="${t}: ${n} of ${m}">${ic}<b>${n}</b><small>/${m}</small></span>`).join('')
+        + (def.maxCo2 !== undefined ? `<span class="xc co2w">${pixImg('cloud', '#b9a3e0', 2)}<b class="co2"></b><small>/${short(def.maxCo2).slice(1)}</small></span>` : '');
     }
+    this.refreshClock();
     this.renderToolbar();
     this.renderGo();
     this.renderLines();
@@ -422,7 +429,8 @@ export class App {
     const g = this.game!;
     const tb = this.ui.querySelector('#toolbar') as HTMLElement;
     if (!tb) return;
-    if (g.phase !== 'build') { tb.innerHTML = ''; return; }
+    if (g.phase === 'done') tb.innerHTML = '';
+    if (g.phase !== 'build') return;
     const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => g.def.tools.includes(t));
     const keyOf = new Map<ToolId, string>();
     let num = 0;
@@ -431,6 +439,7 @@ export class App {
       const p = STOP_COST[t as keyof typeof STOP_COST] ?? BASE_COST[t as keyof typeof BASE_COST];
       return p ? `${fmtMoney(p)}${BASE_COST[t as keyof typeof BASE_COST] ? ' a tile' : ''}` : '';
     };
+    const costOf = (t: ToolId) => { const p = STOP_COST[t as keyof typeof STOP_COST] ?? BASE_COST[t as keyof typeof BASE_COST]; return p ? short(p) : ''; };
     const plain = (t: ToolId) => {
       const info = TOOL_INFO[t];
       const modes = t === 'line' ? LINE_MODES.filter(([stop]) => tools.includes(stop)).map(([, icon]) => pixImg(icon, '#5b6b84', 1)).join('') : '';
@@ -445,12 +454,12 @@ export class App {
       const label = gr.label === 'Walk & bike' && ts.length === 1 ? 'Walk' : gr.label;
       const open = this.openGroup === gr.label && ts.length > 1;
       const list = open ? `<div class="flyout"><div class="fl-h" style="color:${gr.col}">${label}</div>${ts.map((t) => `<button class="fl-row ${g.tool === t ? 'on' : ''}" data-t="${t}"><span class="fl-ic"><img src="${toolIcon(TOOL_INFO[t].icon, 2)}"></span><span class="fl-t"><b>${TOOL_INFO[t].name}</b><span>${[price(t), TOOL_INFO[t].short].filter(Boolean).join(' · ')}</span></span><span class="fl-k">${keyOf.get(t)}</span></button>`).join('')}</div>` : '';
-      return `<div class="cat-wrap">${list}<button class="tool cat ${ts.includes(g.tool) ? 'active' : ''} ${open ? 'open' : ''}" data-cat="${gr.label}" ${ts.length === 1 ? `data-t="${ts[0]}"` : ''}>${ts.length > 1 ? '<span class="more">▲</span>' : `<span class="key">${keyOf.get(ts[0])}</span>`}<img src="${toolIcon(TOOL_INFO[shown].icon, 2)}"><span class="name">${label === 'Clean power' ? 'Power' : label}</span><span class="cbar" style="background:${gr.col}"></span></button></div>`;
+      return `<div class="cat-wrap">${list}<button class="tool cat ${ts.includes(g.tool) ? 'active' : ''} ${open ? 'open' : ''}" data-cat="${gr.label}" ${ts.length === 1 ? `data-t="${ts[0]}"` : ''}>${ts.includes(g.tool) && !open && costOf(g.tool) ? `<span class="cost">${costOf(g.tool)}</span>` : ''}${ts.length > 1 ? '<span class="more">▲</span>' : `<span class="key">${keyOf.get(ts[0])}</span>`}<img src="${toolIcon(TOOL_INFO[shown].icon, 2)}"><span class="name">${label === 'Clean power' ? 'Power' : label}</span><span class="cbar" style="background:${gr.col}"></span></button></div>`;
     }).join('');
     const rest = (['line', 'erase'] as ToolId[]).filter((t) => tools.includes(t)).map(plain).join('');
-    const html = `<div class="panel tools cats">${cats}</div>${rest ? `<div class="panel tools">${rest}</div>` : ''}`;
+    const html = `<div class="tools cats">${cats}</div>${rest ? `<div class="tools">${rest}</div>` : ''}`;
     const raised = g.def.features?.includes('raised');
-    tb.innerHTML = `${raised ? `<div class="panel level-toggle"><button class="${g.raised ? '' : 'on'}" data-l="0">Ground</button><button class="${g.raised ? 'on' : ''}" data-l="1">Raised</button><div class="hint">Q to switch</div></div>` : ''}${html}`;
+    tb.innerHTML = `${raised ? `<div class="level-toggle"><button class="${g.raised ? '' : 'on'}" data-l="0">Ground</button><button class="${g.raised ? 'on' : ''}" data-l="1">Raised</button><div class="hint">Q to switch</div></div>` : ''}${html}`;
     tb.querySelectorAll<HTMLElement>('[data-t]').forEach((b) => b.addEventListener('click', () => { this.openGroup = null; g.setTool(b.dataset.t as ToolId); this.renderToolbar(); }));
     tb.querySelectorAll<HTMLElement>('.cat:not([data-t])').forEach((b) => b.addEventListener('click', () => { this.openGroup = this.openGroup === b.dataset.cat ? null : b.dataset.cat!; sfx('click'); this.renderToolbar(); }));
     tb.querySelectorAll('[data-l]').forEach((b) => b.addEventListener('click', () => { if ((+(b as HTMLElement).dataset.l! === 1) !== g.raised) g.toggleRaised(); }));
@@ -465,28 +474,31 @@ export class App {
   private renderGo() {
     const g = this.game!;
     const go = this.ui.querySelector('#go') as HTMLElement;
-    if (!go) return;
+    const tb = this.ui.querySelector('#toolbar') as HTMLElement;
+    if (!go || !tb) return;
     if (g.phase === 'build') {
-      const block = g.startBlock();
-      go.innerHTML = `${block ? `<div class="go-block">${block}</div>` : ''}<button class="btn primary big ${block ? 'off' : ''}" data-a="start">${pixImg('play', block ? 'rgba(36,50,74,.42)' : '#24324a', 4)} Start rush hour</button>`;
+      const block = g.startBlock(), js = g.joinStats();
+      const k = js ? js.n / js.m : 1, C = 2 * Math.PI * 58;
+      go.innerHTML = `<div class="start ${block ? 'off' : ''}" title="${block ?? 'Start rush hour (Space)'}">
+        <svg width="136" height="136" viewBox="0 0 136 136"><circle cx="68" cy="68" r="58" class="rg-bg"/><circle cx="68" cy="68" r="58" class="rg" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - k)}" transform="rotate(-90 68 68)"/></svg>
+        <button class="rbtn go" data-a="start" aria-label="Start rush hour">${pixImg('play', block ? '#8a94a8' : INK, 6)}</button>
+        ${block && js ? `<span class="need">${pixImg('car', INK, 2)}${js.m - js.n}</span>` : ''}</div>`;
       go.querySelector('[data-a=start]')!.addEventListener('click', () => this.tryStart());
     } else if (g.phase === 'run') {
+      go.innerHTML = '';
       const sp = g.paused ? 0 : g.speed;
-      go.innerHTML = `<div class="panel speed">
-        <button class="${sp === 0 ? 'on' : ''}" data-s="0" title="Pause (Space)">${pixImg('pause', sp === 0 ? '#fff' : '#24324a', 3)}</button>
-        <button class="${sp === 1 ? 'on' : ''}" data-s="1" title="Normal speed">${pixImg('play', sp === 1 ? '#fff' : '#24324a', 3)}</button>
-        <button class="${sp === 3 ? 'on' : ''}" data-s="3" title="Fast">${pixImg('ff', sp === 3 ? '#fff' : '#24324a', 3)}</button>
-        <button class="${sp === 8 ? 'on' : ''}" data-s="8" title="Fastest">${pixImg('fff', sp === 8 ? '#fff' : '#24324a', 3)}</button></div>
-        ${levelNum(g.def) >= levelNum(levelById(HEAT_LIVE_LEVEL)!) ? `<button class="btn heat-live ${g.heatLive ? 'on' : ''}" data-a="heat" title="Show where traffic builds up (H)"><span class="sw">${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')}</span> Heat (H)</button>` : ''}
-        <button class="btn" data-a="stop">${pixImg('stop', '#24324a', 2)} Back to building</button>`;
-      go.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
-        const s = +(b as HTMLElement).dataset.s!;
+      const b = (s: number, ic: string, t: string) => `<button class="${sp === s ? 'on' : ''}" data-s="${s}" title="${t}">${pixImg(ic, sp === s ? INK : LT, 3)}</button>`;
+      tb.innerHTML = `<div class="dark runbar">${b(0, 'pause', 'Pause (Space)')}${b(1, 'play', 'Normal speed')}${b(3, 'ff', 'Fast')}${b(8, 'fff', 'Fastest')}
+        ${levelNum(g.def) >= levelNum(levelById(HEAT_LIVE_LEVEL)!) ? `<i class="hsep"></i><button class="heat-live ${g.heatLive ? 'on' : ''}" data-a="heat" title="Show where traffic builds up (H)">${HEAT_COL.map((c) => `<i style="background:${c}"></i>`).join('')}</button>` : ''}
+        <i class="hsep"></i><button data-a="stop" title="Back to building">${pixImg('stop', LT, 3)}</button></div>`;
+      tb.querySelectorAll('[data-s]').forEach((el) => el.addEventListener('click', () => {
+        const s = +(el as HTMLElement).dataset.s!;
         if (s === 0) g.paused = true; else { g.paused = false; g.speed = s; }
         sfx('click');
         this.renderGo();
       }));
-      go.querySelector('[data-a=stop]')!.addEventListener('click', () => { sfx('click'); g.stopRun(); });
-      go.querySelector('[data-a=heat]')?.addEventListener('click', () => { sfx('toggle'); g.heatLive = !g.heatLive; this.renderGo(); });
+      tb.querySelector('[data-a=stop]')!.addEventListener('click', () => { sfx('click'); g.stopRun(); });
+      tb.querySelector('[data-a=heat]')?.addEventListener('click', () => { sfx('toggle'); g.heatLive = !g.heatLive; this.renderGo(); });
     } else go.innerHTML = '';
     this.fitBar();
   }
@@ -514,15 +526,15 @@ export class App {
       const loop = l.stops.length > 2 && l.stops[0] === l.stops[l.stops.length - 1];
       const n = loop ? l.stops.length - 1 : l.stops.length;
       const [one, many] = VEHICLE_WORD[l.mode];
-      const wait = run && run.ok && isFinite(run.headway) ? `<span class="lw" title="One ${one} every ${Math.max(1, Math.round(run.headway))} min">${pixImg('clock', '#5b6b84', 2)}<b>${Math.max(1, Math.round(run.headway))}</b><small>min</small></span>` : '';
+      const wait = run && run.ok && isFinite(run.headway) ? `<span class="lw" title="One ${one} every ${Math.max(1, Math.round(run.headway))} min">${pixImg('clock', LT, 2)}<b>${Math.max(1, Math.round(run.headway))}</b><small>min</small></span>` : '';
       const col = LINE_COLORS[l.color % LINE_COLORS.length];
       const edit = g.phase === 'build' && !l.locked;
       return `<div class="line-row ${bad ? 'bad' : ''} ${edit && l.vehicles === 1 && !bad ? 'one' : ''}" title="${bad ? 'Line ' + run!.problem : ''}"><div class="sw" style="background:${col}">${pixImg(LINE_ICON[l.mode], '#ffffff', 2)}</div>
         <span class="ld ${loop ? 'loop' : ''}" title="${n} stops${loop ? ', loop' : ''}" style="--c:${col}">${'<i></i>'.repeat(Math.min(n, 6))}</span>
         <span class="lv" title="${l.vehicles} ${l.vehicles === 1 ? one : many}">${edit ? `<button data-v="${l.id}" data-d="-1" title="Remove a ${one}">${pixImg('minus', '#24324a', 2)}</button>` : ''}<b>×${l.vehicles}</b>${edit ? `<button class="add" data-v="${l.id}" data-d="1" title="Add a ${one}: ${fmtMoney(VEHICLE_COST[l.mode])}">${pixImg('plus', '#24324a', 2)}</button>` : ''}</span>
         ${wait}${bad ? `<span class="lp" title="${run!.problem}">${pixImg('warn', '#b63b33', 2)}</span>` : ''}${run?.note ? `<span class="lp" title="${run.note}">${pixImg('info', '#c98a12', 2)}</span>` : ''}
-        ${edit ? `<span class="le"><button class="edit ${g.editingLine === l.id ? 'on' : ''}" data-edit="${l.id}" title="Add or remove stops">${pixImg('pencil', '#24324a', 2)}</button><button class="del" data-del="${l.id}" title="Delete line">${pixImg('cross', '#b63b33', 2)}</button></span>` : ''}</div>`;
-    }).join('') : `<div class="lines-empty"><img src="${toolIcon('line', 2)}"><span>No lines yet. Place stops, pick <b>Lines (L)</b>, then click a stop at each end.</span></div>`;
+        ${edit ? `<span class="le"><button class="edit ${g.editingLine === l.id ? 'on' : ''}" data-edit="${l.id}" title="Add or remove stops">${pixImg('pencil', '#24324a', 2)}</button><button class="del" data-del="${l.id}" title="Delete line">${pixImg('cross', '#ff7a6e', 2)}</button></span>` : ''}</div>`;
+    }).join('') : `<div class="lines-empty" title="Place stops, pick Lines (L), then click a stop at each end"><img src="${toolIcon('line', 2)}"><kbd>L</kbd><span>stop → stop</span></div>`;
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => g.setVehicles(+(b as HTMLElement).dataset.v!, +(b as HTMLElement).dataset.d!)));
     el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => g.deleteLine(+(b as HTMLElement).dataset.del!)));
     el.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => g.editLine(+(b as HTMLElement).dataset.edit!)));
@@ -533,80 +545,98 @@ export class App {
     if (!g) return;
     const t = g.tod();
     const q = (s: string) => this.ui.querySelector(s) as HTMLElement | null;
-    const time = q('.clock .time');
-    if (time) time.innerHTML = `${fmtTime(t)}<span class="ampm">PM</span>`;
-    const wx = q('.clock .wx'), fc = g.def.forecast;
+    const time = q('#hud-top .time');
+    if (time) time.innerHTML = `${fmtTime(t)}<small>PM</small>`;
+    const wx = q('#hud-top .wx'), fc = g.def.forecast;
     if (wx && fc) {
       const now = weatherAt(fc, t), next = fc.find(([at, w]) => at > t && w !== now)?.[1];
       wx.innerHTML = wxIcon(now) + (next ? `<span>→</span>${wxIcon(next)}` : '');
     }
-    const tf = q('.clock .fill.t');
+    const tf = q('#hud-top .fill.t');
     if (tf) tf.style.width = `${Math.min(100, (t / DEADLINE) * 100)}%`;
     const total = this.workerCount(g.def);
     const home = g.sim ? g.sim.people.filter((p) => p.state === 'home' && !p.fan).length : 0;
-    const he = q('.clock .home');
-    if (he) he.innerHTML = `${pixImg('person', '#24324a', 3)} ${home}/${total}`;
-    const hf = q('.clock .fill.h');
-    if (hf) hf.style.width = `${(home / Math.max(1, total)) * 100}%`;
+    const he = q('#hud-top .home-n');
+    if (he && he.textContent !== String(home)) { he.textContent = String(home); bump(he); }
+    q('#hud-top .hn')?.classList.toggle('all', home >= total);
     const fans = g.def.fans;
     if (fans) {
       const n = g.sim ? g.sim.people.filter((p) => p.state === 'home' && p.fan).length : 0;
-      const fe = q('.clock .fan'), ff = q('.clock .fill.f');
-      if (fe) fe.innerHTML = `${pixImg('star', '#8a4fd1', 2)} ${n}/${fans}`;
-      if (ff) ff.style.width = `${(n / fans) * 100}%`;
+      const fe = q('#hud-top .fan-n');
+      if (fe && fe.textContent !== String(n)) { fe.textContent = String(n); bump(fe); }
     }
-    const co2 = q('.budget .co2'), max = g.def.maxCo2;
+    const co2 = q('#hud-top .co2'), max = g.def.maxCo2;
     if (co2 && max !== undefined) {
       const off = planOffset(g.plan), v = (g.sim?.co2 ?? 0) - off;
-      co2.textContent = `CO₂ ${Math.round(Math.max(0, v)).toLocaleString('en-US')}/${max.toLocaleString('en-US')} kg${off ? ` (−${off.toLocaleString('en-US')} offset)` : ''}`;
-      co2.style.color = v > max ? 'var(--bad-d)' : '';
+      co2.textContent = short(Math.max(0, Math.round(v))).slice(1);
+      const w = co2.parentElement!;
+      w.classList.toggle('over', v > max);
+      w.title = `CO₂ ${Math.round(Math.max(0, v)).toLocaleString('en-US')} of ${max.toLocaleString('en-US')} kg${off ? ` (after ${off.toLocaleString('en-US')} kg offset)` : ''}`;
     }
   }
 
   // ------------------------------------------------------------------ modals
 
-  /** The level briefing: every rule and limit as an icon tile (value + a word or two), the full sentence on hover. */
+  /** The level briefing as a ticket: who, by when and for how much as three big stubs, every other rule as an icon chip (full sentence on hover). */
   briefing(def: LevelDef) {
     const g = this.game!;
-    const tiles: string[] = [];
+    const chips: string[] = [];
     const n = (v: number) => v.toLocaleString('en-US');
-    const tile = (icon: string, col: string, value: string, cap: string, tip: string, cls = '') => tiles.push(`<div class="bt ${cls}" data-tip="${tip.replace(/"/g, '&quot;')}">${pixImg(icon, col, 3)}<b>${value}</b><em>${cap}</em></div>`);
-    tile('person', '#24324a', n(this.workerCount(def)), 'home by 6:30', `${this.workerCount(def)} workers leave work from 5:00 PM and must be home by 6:30 PM.`);
-    const split = g.commuteSplit();
-    if (split.drive) tile('car', '#d36d1c', n(split.drive), def.carChoice ? 'drive · can switch' : 'always drive', `${def.carChoice ? 'They take the car unless walking or a ride is quicker.' : 'They always take the car.'}${def.tools.includes('road') ? ' Their home and office need a road on any side.' : ''}`);
-    if (split.walk) tile('person', '#1f7a5c', n(split.walk), 'walk or ride', 'On foot, or by bus, train or boat when it is quicker.');
-    if (def.bikeShare) tile('bike', '#26a37a', `${Math.round(def.bikeShare * 100)}%`, 'own a bike', 'They ride when a cycleway makes it quicker, but never set out in rain or snow.');
-    if (def.tools.includes('dock')) tile('bike', '#26a37a', `${Math.round((def.rentShare ?? 0.4) * 100)}%`, 'hire a bike', `Of the rest, this many hire a bike when a dock near work has one left. Each dock starts with ${DOCK_BIKES}.`);
-    if (def.incentives) tile('coin', '#26a37a', fmtMoney(HIRE_COST), 'cheap hire', 'City incentive: twice as many people hire a bike, and the ride feels cheaper. Paid from the budget.');
-    tile('coin', '#d89a1c', fmtMoney(def.budget), 'budget', `You can spend up to ${fmtMoney(def.budget)}.`);
-    tile('star', '#f2b01e', fmtMoney(def.star3), '3 stars', `3 stars at ${fmtMoney(def.star3)} or less, 2 stars at ${fmtMoney(def.star2)} or less.`);
-    if (def.maxTrees !== undefined) tile('leaf', '#26a37a', `≤ ${def.maxTrees}`, 'trees cut', `Protect nature: cut at most ${def.maxTrees} forest trees.`, 'lim');
-    if (def.maxCo2 !== undefined) tile('cloud', '#7a5aa6', `≤ ${n(def.maxCo2)}`, 'kg CO₂', 'Cars and buses emit; trains, boats and bikes do not.', 'lim');
-    if (def.tools.includes('solar')) tile('leaf', '#26a37a', '−600', 'kg per solar', `A solar farm cancels 600 kg for ${fmtMoney(STOP_COST.solar)}. Offsets do nothing for traffic.`);
-    if (def.tools.includes('wind')) tile('leaf', '#26a37a', '−1,200', 'kg per turbine', `A wind turbine cancels 1,200 kg for ${fmtMoney(STOP_COST.wind)}. Turbines stand only on windy ground.`);
-    if (!def.forecast && def.weather && def.weather !== 'clear') tile(def.weather === 'fog' ? 'cloud' : def.weather, WX_COL[def.weather], WX_NAME[def.weather], 'all evening', WX_EFFECT[def.weather]);
+    const tip = (t: string) => `data-tip="${t.replace(/"/g, '&quot;')}"`;
+    const chip = (icon: string, col: string, value: string, cap: string, t: string, cls = '') => chips.push(`<div class="tc ${cls}" ${tip(t)}>${pixImg(icon, col, 3)}<b>${value}</b><em>${cap}</em></div>`);
+    const total = this.workerCount(def), split = g.commuteSplit();
+    if (def.bikeShare) chip('bike', '#26a37a', `${Math.round(def.bikeShare * 100)}%`, 'own a bike', 'They ride when a cycleway makes it quicker, but never set out in rain or snow.');
+    if (def.tools.includes('dock')) chip('bike', '#26a37a', `${Math.round((def.rentShare ?? 0.4) * 100)}%`, 'hire a bike', `Of the rest, this many hire a bike when a dock near work has one left. Each dock starts with ${DOCK_BIKES}.`);
+    if (def.incentives) chip('coin', '#26a37a', fmtMoney(HIRE_COST), 'cheap hire', 'City incentive: twice as many people hire a bike, and the ride feels cheaper. Paid from the budget.');
+    if (def.maxTrees !== undefined) chip('leaf', '#26a37a', `≤ ${def.maxTrees}`, 'trees cut', `Protect nature: cut at most ${def.maxTrees} forest trees.`, 'lim');
+    if (def.maxCo2 !== undefined) chip('cloud', '#7a5aa6', `≤ ${n(def.maxCo2)}`, 'kg CO₂', 'Cars and buses emit; trains, boats and bikes do not.', 'lim');
+    if (def.tools.includes('solar')) chip('leaf', '#26a37a', '−600', 'kg / solar', `A solar farm cancels 600 kg for ${fmtMoney(STOP_COST.solar)}. Offsets do nothing for traffic.`);
+    if (def.tools.includes('wind')) chip('leaf', '#26a37a', '−1,200', 'kg / turbine', `A wind turbine cancels 1,200 kg for ${fmtMoney(STOP_COST.wind)}. Turbines stand only on windy ground.`);
+    if (!def.forecast && def.weather && def.weather !== 'clear') chip(def.weather === 'fog' ? 'cloud' : def.weather, WX_COL[def.weather], WX_NAME[def.weather], 'all evening', WX_EFFECT[def.weather]);
     const zone: Record<string, [string, string, string]> = { noCars: ['car', '#3b82f6', 'No cars'], noRaised: ['warn', '#7c4dff', 'No raised'], nature: ['leaf', '#14aa96', 'Protected'], noBuild: ['cross', '#e0534a', 'No building'], slow: ['clock', '#d4a017', 'Slow'] };
     const zoneTip: Record<string, string> = { noCars: 'No cars in the blue zone (buses allowed).', noRaised: 'No raised structures in the purple zone.', nature: 'Protected nature in the teal zone: cross it raised.', noBuild: 'Nothing can be built in the red zone.', slow: 'Cars drive at half speed on roads in the yellow zone. Highways are not slowed.' };
     for (const z of def.zones ?? []) {
-      if (z.rule === 'closure') tile('warn', '#d36d1c', fmtTime(z.from ?? 0), (z.to ?? 999) < 90 ? `closed to ${fmtTime(z.to!)}` : 'roads close', 'Roads in the orange area close at this time.', 'lim');
-      else tile(...zone[z.rule], 'zone', zoneTip[z.rule], 'lim');
+      if (z.rule === 'closure') chip('warn', '#d36d1c', fmtTime(z.from ?? 0), (z.to ?? 999) < 90 ? `closed to ${fmtTime(z.to!)}` : 'roads close', 'Roads in the orange area close at this time.', 'lim');
+      else chip(...zone[z.rule], 'zone', zoneTip[z.rule], 'lim');
     }
-    if (def.fans) tile('star', '#8a4fd1', n(def.fans), `fans by ${fmtTime(def.showTime ?? SHOW_TIME)}`, `They leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}.`);
-    for (const e of def.events ?? []) tile('person', '#d36d1c', `+${e.workers}`, `at ${fmtTime(e.at)}`, `${e.workers} more people leave at ${fmtTime(e.at)} PM.`);
-    if (def.limits?.stops !== undefined) tile('warn', '#d89a1c', `≤ ${def.limits.stops}`, 'stops', 'The most stops you can place.', 'lim');
-    if (def.limits?.lines !== undefined) tile('warn', '#d89a1c', `≤ ${def.limits.lines}`, 'lines', 'The most transit lines you can run.', 'lim');
-    if (def.limits?.vehicles !== undefined) tile('warn', '#d89a1c', `≤ ${def.limits.vehicles}`, 'vehicles', 'The most vehicles across all lines.', 'lim');
-    for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) tile('warn', '#d89a1c', `≤ ${v}`, `${k} tiles`, `At most ${v} tiles of ${k}.`, 'lim');
-    const forecast = def.forecast ? `<div class="fc-strip" data-tip="${def.forecast.slice(1).map(([at, w]) => `${WX_NAME[w]} from ${fmtTime(at)} PM. ${WX_EFFECT[w]}`).join(' ')}">${[0, 15, 30, 45, 60, 90].map((m) => `<div>${wxIcon(weatherAt(def.forecast!, m), 3)}<span>${fmtTime(m)}</span></div>`).join('')}</div>` : '';
-    const news = (def.newThings ?? []).map((t) => `<div class="bnew" data-tip="${t.replace(/"/g, '&quot;')}">${pixImg('star', '#f28c38', 3)}<b>${t.split(':')[0]}</b><span class="tag">NEW</span></div>`).join('');
+    if (def.fans) chip('star', '#8a4fd1', n(def.fans), `fans by ${fmtTime(def.showTime ?? SHOW_TIME)}`, `They leave home for the arena between 5:00 and ${fmtTime(def.fanSpread ?? FAN_SPREAD)}.`);
+    for (const e of def.events ?? []) chip('person', '#d36d1c', `+${e.workers}`, `at ${fmtTime(e.at)}`, `${e.workers} more people leave at ${fmtTime(e.at)} PM.`);
+    if (def.limits?.stops !== undefined) chip('warn', '#d89a1c', `≤ ${def.limits.stops}`, 'stops', 'The most stops you can place.', 'lim');
+    if (def.limits?.lines !== undefined) chip('warn', '#d89a1c', `≤ ${def.limits.lines}`, 'lines', 'The most transit lines you can run.', 'lim');
+    if (def.limits?.vehicles !== undefined) chip('warn', '#d89a1c', `≤ ${def.limits.vehicles}`, 'vehicles', 'The most vehicles across all lines.', 'lim');
+    for (const [k, v] of Object.entries(def.limits?.tiles ?? {})) chip('warn', '#d89a1c', `≤ ${v}`, `${k} tiles`, `At most ${v} tiles of ${k}.`, 'lim');
+    const who = `<div class="tb" ${tip(`${total} workers leave work from 5:00 PM.${split.drive ? ` ${split.drive} ${def.carChoice ? 'drive unless walking or a ride is quicker' : 'always drive'}${def.tools.includes('road') ? ', and their home and office need a road' : ''}.` : ''}${split.walk ? ` ${split.walk} walk or ride.` : ''}`)}">
+      <div class="tb-i">${pixImg('person', INK, 3)}</div><b>${n(total)}</b>
+      <div class="split">${split.drive ? `<span style="flex:${split.drive};background:#ff8a2a">${pixImg('car', INK, 2)}${n(split.drive)}</span>` : ''}${split.walk ? `<span style="flex:${split.walk};background:#2fbf71">${pixImg('person', INK, 2)}${n(split.walk)}</span>` : ''}</div></div>`;
+    const fc = def.forecast;
+    const when = `<div class="tb" ${tip(fc ? fc.slice(1).map(([at, w]) => `${WX_NAME[w]} from ${fmtTime(at)} PM. ${WX_EFFECT[w]}`).join(' ') : 'Everyone must be home by 6:30 PM.')}">
+      <div class="tb-i">${pixImg('clock', INK, 3)}</div><b>6:30</b>
+      ${fc ? `<div class="fc">${[0, 15, 30, 45, 60, 90].map((m) => wxIcon(weatherAt(fc, m), 2)).join('')}</div>` : '<div class="deadline"></div>'}</div>`;
+    const money = `<div class="tb" ${tip(`You can spend up to ${fmtMoney(def.budget)}. 3 stars at ${fmtMoney(def.star3)} or less, 2 stars at ${fmtMoney(def.star2)} or less.`)}">
+      <div class="tb-i">${pixImg('coin', INK, 3)}</div><b>${short(def.budget)}</b>
+      <div class="bud"><i style="left:${(def.star3 / def.budget) * 100}%"></i><i style="left:${(def.star2 / def.budget) * 100}%"></i></div></div>`;
+    const news = (def.newThings ?? []).map((t) => `<div class="tnew" ${tip(t)}><span>NEW</span>${t.split(':')[0]}</div>`).join('');
     const tools = TOOL_GROUPS.flatMap((gr) => gr.tools).filter((t) => def.tools.includes(t) && t !== 'erase');
-    const feats = (def.features ?? []).map(() => 'Raised (Q)');
-    const w = this.modal(`<div class="kicker">Level ${levelNum(def)} · ${CHAPTERS[def.chapter - 1].name}</div><h2>${def.name}</h2><p>${def.blurb}</p>
-      ${news ? `<div class="bnews">${news}</div>` : ''}
-      <div class="btiles">${tiles.join('')}</div>${forecast}
-      <div class="tools-row">${tools.map((t) => `<div class="t"><img src="${toolIcon(TOOL_INFO[t].icon, 1)}">${TOOL_INFO[t].name}</div>`).join('')}${feats.map((f) => `<div class="t lim">${f}</div>`).join('')}</div>
-      ${def.hints?.length ? `<button class="hint-btn" data-a="hint">${pixImg('info', '#24324a', 2)} Hint</button><p class="hint-text hidden"></p>` : ''}
-      <div class="actions"><button class="btn" data-a="levels">Level select</button>${save.designs[def.id] && (save.designs[def.id].edges.length || save.designs[def.id].stops.length) ? '<button class="btn" data-a="reset">Start over</button>' : ''}<button class="btn primary" data-a="go">Let's build ${pixImg('play', '#24324a', 3)}</button></div>`);
+    const raised = def.features?.includes('raised');
+    const hasDesign = save.designs[def.id] && (save.designs[def.id].edges.length || save.designs[def.id].stops.length);
+    const w = this.modal(`<div class="tk-main">
+        <div class="tk-head"><span class="tk-num" style="background:${LINE_HUE[(def.chapter - 1) % LINE_HUE.length]}">${levelNum(def)}</span><h2>${def.name}</h2></div>
+        <p class="tk-blurb">${def.blurb}</p>
+        ${news ? `<div class="tnews">${news}</div>` : ''}
+        <div class="tbig">${who}${when}${money}</div>
+        ${chips.length ? `<div class="tchips">${chips.join('')}</div>` : ''}
+        <div class="ttools">${tools.map((t) => `<span class="tt" ${tip(`<b>${TOOL_INFO[t].name}</b><br>${TOOL_INFO[t].desc}`)}><img src="${toolIcon(TOOL_INFO[t].icon, 1)}"></span>`).join('')}${raised ? `<span class="tt lim" ${tip('<b>Raised (Q)</b><br>Build roads and rail on a second level, over everything below.')}><img src="${toolIcon('raised', 1)}"></span>` : ''}</div>
+        ${def.hints?.length ? '<p class="hint-text hidden"></p>' : ''}
+      </div>
+      <div class="tk-stub">
+        <div class="tk-st"><span>${pixImg('star', INK, 3)}${pixImg('star', INK, 3)}${pixImg('star', INK, 3)}</span><b>≤ ${short(def.star3)}</b></div>
+        <button class="rbtn go" data-a="go" title="Let's build">${pixImg('play', INK, 6)}</button>
+        <div class="tk-row">
+          <button class="rbtn sm" data-a="levels" title="Level select">${pixImg('back', INK, 3)}</button>
+          ${def.hints?.length ? `<button class="rbtn sm" data-a="hint" title="Hint">${pixImg('info', INK, 3)}</button>` : ''}
+          ${hasDesign ? `<button class="rbtn sm" data-a="reset" title="Start over (clear design)">${pixImg('bin', INK, 3)}</button>` : ''}
+        </div>
+      </div>`, 'modal ticket');
     w.querySelectorAll<HTMLElement>('[data-tip]').forEach((el) => {
       el.addEventListener('mouseenter', () => { const r = el.getBoundingClientRect(); this.tip(r.left - 18, r.bottom - 6, `<div class="btip">${el.dataset.tip}</div>`); });
       el.addEventListener('mouseleave', () => this.tip(0, 0, null));
@@ -627,7 +657,6 @@ export class App {
       this.closeModal(w);
       this.startLevel(def, false);
     });
-    void g;
   }
 
   private checking = false;
@@ -683,31 +712,40 @@ export class App {
     const starsAfter = totalStars();
     const next = nextLevel(def);
     {
-      const starImg = pixIcon('star', '#f6b93b', 8);
-      const goals = [
-        { ok: r.onTime === r.total, t: 'Everyone home by 6:30 PM' },
-        ...(r.fans.total ? [{ ok: r.fans.onTime === r.fans.total, t: `Every fan at the show by ${fmtTime(def.showTime ?? SHOW_TIME)} PM` }] : []),
-        ...(def.maxTrees !== undefined ? [{ ok: r.trees <= def.maxTrees, t: `Cut at most ${def.maxTrees} protected trees (${r.trees})` }] : []),
-        ...(def.maxCo2 !== undefined ? [{ ok: r.co2 - r.offset <= def.maxCo2, t: `Emissions at most ${fmtCo2(def.maxCo2)} (${fmtCo2(r.co2 - r.offset)}${r.offset ? ` after ${Math.round(r.offset).toLocaleString('en-US')} kg offset` : ''})` }] : []),
-        { ok: r.success && r.cost <= def.star2, t: `Spend at most ${fmtMoney(def.star2)}` },
-        { ok: r.success && r.cost <= def.star3, t: `Spend at most ${fmtMoney(def.star3)}` },
+      const show = fmtTime(def.showTime ?? SHOW_TIME);
+      const goals: [boolean, string, string][] = [
+        [r.onTime === r.total, pixImg('house', INK, 3), 'Everyone home by 6:30 PM'],
+        ...(r.fans.total ? [[r.fans.onTime === r.fans.total, pixImg('star', '#8a4fd1', 3), `Every fan at the show by ${show} PM`] as [boolean, string, string]] : []),
+        ...(def.maxTrees !== undefined ? [[r.trees <= def.maxTrees, `${pixImg('leaf', '#1f8a5c', 3)}<b>${r.trees}/${def.maxTrees}</b>`, `Cut at most ${def.maxTrees} protected trees (${r.trees})`] as [boolean, string, string]] : []),
+        ...(def.maxCo2 !== undefined ? [[r.co2 - r.offset <= def.maxCo2, `${pixImg('cloud', '#7a5aa6', 3)}<b>${short(Math.max(0, Math.round(r.co2 - r.offset))).slice(1)}</b>`, `Emissions at most ${fmtCo2(def.maxCo2)} (${fmtCo2(r.co2 - r.offset)}${r.offset ? ` after ${Math.round(r.offset).toLocaleString('en-US')} kg offset` : ''})`] as [boolean, string, string]] : []),
+        [r.success && r.cost <= def.star2, `${pixImg('star', '#d89a1c', 2)}${pixImg('star', '#d89a1c', 2)}<b>${short(def.star2)}</b>`, `Spend at most ${fmtMoney(def.star2)}`],
+        [r.success && r.cost <= def.star3, `${pixImg('star', '#d89a1c', 2)}${pixImg('star', '#d89a1c', 2)}${pixImg('star', '#d89a1c', 2)}<b>${short(def.star3)}</b>`, `Spend at most ${fmtMoney(def.star3)}`],
       ];
-      const w = this.modal(`<div class="kicker">${r.success ? 'Rush hour over' : 'Not quite'}</div>
-        <h2>${r.success ? (r.stars === 3 ? 'Perfect planning!' : 'Everyone made it home!') : r.failReasons[0]}</h2>
-        <div class="result-stars">${[1, 2, 3].map((i) => `<img class="st ${r.stars >= i ? 'on' : ''}" style="animation-delay:${(i - 1) * 260 + 200}ms" src="${starImg}">`).join('')}</div>
-        <div class="stats">
-          <div class="stat ${r.onTime === r.total ? 'good' : 'bad'}"><div class="v">${r.onTime}/${r.total}</div><div class="l">${r.fans.total ? 'Home by 6:30' : 'On time'}</div></div>
-          ${r.fans.total ? `<div class="stat ${r.fans.onTime === r.fans.total ? 'good' : 'bad'}"><div class="v">${r.fans.onTime}/${r.fans.total}</div><div class="l">At the show by ${fmtTime(def.showTime ?? SHOW_TIME)}</div></div>` : ''}
-          <div class="stat"><div class="v">${fmtMoney(r.cost)}</div><div class="l">Spent</div></div>
-          ${r.fans.total ? '' : `<div class="stat"><div class="v">${Math.round(r.avgTrip)} min</div><div class="l">Avg trip</div></div>`}
+      const modes: [string, number, string, string][] = [['car', r.byMode.car, '#ff8a2a', 'drove'], [this.game!.sim?.runs.length ? this.lineIcon() : 'bus', r.byMode.transit, '#3b82f6', 'took a line'], ['bike', r.byMode.bike, '#14b8a6', 'cycled'], ['person', r.byMode.walk, '#2fbf71', 'walked']];
+      const stat = (ic: string, v: string, t: string, cls = '') => `<div class="rs ${cls}" title="${t}">${ic}<b>${v}</b></div>`;
+      const w = this.modal(`<div class="rk-head ${r.success ? '' : 'fail'}">
+          <div class="rk-stars">${[1, 2, 3].map((i) => `<img class="st ${r.stars >= i ? 'on' : ''}" style="animation-delay:${(i - 1) * 240 + 250}ms" src="${pixIcon('star', r.stars >= i ? '#ffd23f' : '#3a4459', i === 2 ? 11 : 8)}">`).join('')}</div>
+          <h2>${r.success ? (r.stars === 3 ? 'Perfect planning!' : 'Everyone made it home!') : r.failReasons[0]}</h2>
+          ${rankUp ? `<div class="rk-rank">${pixImg('star', INK, 2)} ${rank(starsAfter)}</div>` : ''}
         </div>
-        <div style="display:flex;gap:14px;justify-content:center;align-items:center;margin-top:10px;font-weight:800;font-size:13px;color:var(--ink-soft)">
-          <span>${pixImg('person', '#5b6b84', 2)} walked ${r.byMode.walk}</span><span>${pixImg('car', '#5b6b84', 2)} drove ${r.byMode.car}</span><span>${pixImg('coin', '#5b6b84', 2)} transit ${r.byMode.transit}</span>${r.byMode.bike ? `<span>${pixImg('bike', '#5b6b84', 2)} cycled ${r.byMode.bike}</span>` : ''}${r.success ? `<button class="btn small heat-btn" data-a="heat">${pixImg('fire', '#24324a', 2)} Heatmap</button>` : ''}</div>
-        <div class="goals">${goals.map((x) => `<div class="goal ${x.ok ? 'ok' : 'no'}">${pixImg(x.ok ? 'check' : 'cross', x.ok ? '#1b7f5e' : '#5b6b84', 3)} ${x.t}</div>`).join('')}</div>
-        ${!r.success && r.failReasons.length > 1 ? `<p style="font-size:14px">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
-        ${!r.success ? (r.causes.length ? whatWentWrong(r, g) : factLine(g.sim ? heatFacts(g.sim, 'traffic')[0] : undefined)) : ''}
-        ${rankUp ? `<p style="text-align:center;font-family:Pix;font-size:20px;color:var(--accent-d)">Promoted to ${rank(starsAfter)}!</p>` : ''}
-        <div class="actions"><button class="btn" data-a="levels">Levels</button><button class="btn" data-a="edit">${r.success ? 'Improve design' : 'Edit design'}</button>${r.success ? '' : `<button class="btn primary" data-a="heat">${pixImg('fire', '#24324a', 2)} Show me where</button>`}${r.success && next ? `<button class="btn primary" data-a="next">Next level ${pixImg('play', '#24324a', 3)}</button>` : ''}</div>`);
+        <div class="rk-body">
+          <div class="rstats">
+            ${stat(pixImg('house', r.onTime === r.total ? '#1f8a5c' : '#c43c35', 3), `${r.onTime}<small>/${r.total}</small>`, 'Home by 6:30', r.onTime === r.total ? 'good' : 'bad')}
+            ${r.fans.total ? stat(pixImg('star', '#8a4fd1', 3), `${r.fans.onTime}<small>/${r.fans.total}</small>`, `At the show by ${show}`, r.fans.onTime === r.fans.total ? 'good' : 'bad') : ''}
+            ${stat(pixImg('coin', '#d89a1c', 3), short(r.cost), 'Spent')}
+            ${r.fans.total ? '' : stat(pixImg('clock', INK, 3), `${Math.round(r.avgTrip)}<small>min</small>`, 'Average trip')}
+          </div>
+          <div class="rmodes">${modes.filter(([, n]) => n).map(([ic, n, c, t]) => `<span style="flex:${n};background:${c}" title="${n} ${t}">${pixImg(ic, INK, 2)}${n}</span>`).join('')}</div>
+          <div class="rgoals">${goals.map(([ok, ic, t], i) => `<div class="rg ${ok ? 'ok' : 'no'}" title="${t}" style="animation-delay:${900 + i * 70}ms">${ic}<i>${pixImg(ok ? 'check' : 'cross', '#fff6e5', 2)}</i></div>`).join('')}</div>
+          ${!r.success && r.failReasons.length > 1 ? `<p class="rk-more">${r.failReasons.slice(1).join('<br>')}</p>` : ''}
+          ${!r.success ? (r.causes.length ? whatWentWrong(r, g) : factLine(g.sim ? heatFacts(g.sim, 'traffic')[0] : undefined)) : ''}
+          <div class="rk-act">
+            <button class="rbtn cream" data-a="levels" title="Levels">${pixImg('grid', INK, 3)}</button>
+            <button class="rbtn cream" data-a="edit" title="${r.success ? 'Improve design' : 'Edit design'}">${pixImg('pencil', INK, 3)}</button>
+            ${r.success ? `<button class="rbtn cream" data-a="heat" title="Heatmap">${pixImg('fire', INK, 3)}</button>` : `<button class="rbtn go" data-a="heat" title="Show me where">${pixImg('fire', INK, 5)}</button>`}
+            ${r.success && next ? `<button class="rbtn go" data-a="next" title="Next level">${pixImg('play', INK, 6)}</button>` : ''}
+          </div>
+        </div>`, 'modal ticket result');
       w.dataset.sticky = '1';
       this.bindButtons(w);
       if (first && r.success) for (let i = 0; i < r.stars; i++) setTimeout(() => sfx('star', { rate: 1 + i * 0.12 }), 200 + i * 260 + 120);
@@ -807,11 +845,11 @@ export class App {
     g.paused = true;
     const w = this.modal(`<div class="kicker">Paused</div><h2>${g.def.name}</h2>
       <div class="menu-buttons" style="margin:20px auto 0">
-        <button class="btn primary" data-a="resume">${pixImg('play', '#24324a', 3)} Resume</button>
-        <button class="btn" data-a="restart">Restart level (clear design)</button>
-        <button class="btn" data-a="settings">${pixImg('gear', '#24324a', 3)} Settings</button>
-        <button class="btn" data-a="levels">Level select</button>
-        <button class="btn" data-a="menu">Main menu</button>
+        <button class="btn primary big" data-a="resume">${pixImg('play', INK, 4)} Resume</button>
+        <button class="btn" data-a="restart">${pixImg('bin', INK, 3)} Start over</button>
+        <button class="btn" data-a="settings">${pixImg('gear', INK, 3)} Settings</button>
+        <button class="btn" data-a="levels">${pixImg('grid', INK, 3)} Career</button>
+        <button class="btn" data-a="menu">${pixImg('back', INK, 3)} Main menu</button>
       </div>`);
     this.bindButtons(w);
     const close = () => { this.closeModal(w); g.paused = wasPaused; };
@@ -830,7 +868,7 @@ export class App {
       <div class="setting"><label>Show frame rate</label><button class="toggle ${s.showFps ? 'on' : ''}" data-t="showFps"></button></div>
       <div class="setting"><label>Fullscreen</label><button class="toggle ${document.fullscreenElement ? 'on' : ''}" data-t="fullscreen"></button></div>
       <div class="setting"><label>Reset all progress</label><button class="btn small bad" data-a="reset">Reset</button></div>
-      <p style="font-size:13px">Controls: left-drag draws, click-click draws straight, right-drag erases, Q switches ground/raised, mouse wheel zooms, WASD or middle-drag pans, Space starts.</p>
+      <div class="keys">${[['Left drag', 'draw'], ['Click, click', 'straight'], ['Right drag', 'erase'], ['Q', 'raised'], ['Wheel', 'zoom'], ['WASD', 'pan'], ['Space', 'start'], ['Ctrl Z', 'undo']].map(([k, v]) => `<span><kbd>${k}</kbd>${v}</span>`).join('')}</div>
       <div class="actions"><button class="btn primary" data-a="done">Done</button></div>`, 'modal settings');
     this.bindButtons(w);
     w.querySelectorAll('input[type=range]').forEach((inp) => inp.addEventListener('input', () => {
@@ -873,6 +911,23 @@ export class App {
     });
     w.querySelector('[data-a=done]')!.addEventListener('click', () => this.closeModal(w));
   }
+}
+
+const INK = '#1b2333', LT = '#fff6e5';
+const CH_ICON: ToolIcon[] = ['road', 'cycle', 'bus', 'roundabout', 'train', 'ferry', 'plane', 'intercity', 'highway'];
+const LINE_HUE = ['#2fbf71', '#14b8a6', '#3b82f6', '#e6b800', '#e5484d', '#06b6d4', '#8b5cf6', '#ff8a2a', '#ec4899'];
+
+/** The split-flap departure-board logo; each letter flips in after the one before. */
+function logo() {
+  const row = (w: string, cls: string, d0: number) => `<div class="flaps ${cls}">${[...w].map((c, i) => `<div class="flap" style="animation-delay:${d0 + i * 45}ms">${c}</div>`).join('')}</div>`;
+  return `<div class="brand">${row('COMMUTER', '', 0)}${row('FEVER', 'hot', 360)}<div class="route"><b></b><i></i><b></b><i></i><b></b><i></i><span>6:30</span></div></div>`;
+}
+
+/** A short pop on a number that just changed. */
+function bump(el: HTMLElement) {
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
 }
 
 function short(v: number) {
