@@ -21,7 +21,15 @@ export interface Drawable {
   srcX: number;
   srcW: number;
   h: number;
+  /** Set on buildings, trees and decks: they drop in during an intro, `at` seconds after it starts. */
+  at?: number;
+  tree?: boolean;
+  /** Part of the land itself (a mountain): there from the start of an intro. */
+  land?: boolean;
 }
+
+/** Seconds the intro road takes to lay itself from end to end. */
+export const INTRO_ROAD = 1.8;
 
 export interface DynSprite {
   key: number;
@@ -132,7 +140,7 @@ export class Renderer {
       if (this.removedTrees.has(i)) return;
       const spr = treeSprite(t.kind, t.v);
       const [ax, ay] = toScreen(this.P, t.x, t.y, LAND_H);
-      list.push({ key: t.x + t.y + 0.2, img: spr.canvas, glow: null, sx: Math.round(ax + spr.ox), sy: Math.round(ay + spr.oy), srcX: 0, srcW: spr.w, h: spr.h });
+      list.push({ key: t.x + t.y + 0.2, img: spr.canvas, glow: null, sx: Math.round(ax + spr.ox), sy: Math.round(ay + spr.oy), srcX: 0, srcW: spr.w, h: spr.h, tree: true });
     });
     // mountains: one column sprite per tile, heights from a smooth field plus ridged noise
     const mh = (x: number, y: number) => {
@@ -150,7 +158,9 @@ export class Renderer {
     };
     for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) {
       if (w.tiles[y * w.W + x] !== T.Mountain) continue;
+      const n = list.length;
       this.pushStrips(list, mountainSprite(x, y, mh), x, y, x + 1, y + 1);
+      for (let i = n; i < list.length; i++) list[i].land = true;
     }
     list.sort((a, b) => a.key - b.key);
     this.statics = list;
@@ -296,6 +306,39 @@ export class Renderer {
    * tod: minutes after 17:00. dyn: dynamic sprites. underlay / overlay: drawn in buffer space before / after objects.
    * labels: drawn on the screen canvas at full resolution; toPx maps buffer world coords to screen pixels.
    */
+  private intro: { start: number; lead: number; pts: [number, number, number][]; total: number; bare: Img } | null = null;
+
+  /**
+   * Build the world before the player's eyes: the road lays itself along `route`, and buildings, trees and bridges drop in
+   * as it passes them. Returns the seconds each route point is reached, as a function of a world point.
+   */
+  startIntro(route: { x: number; y: number }[], lead: number) {
+    const pts: [number, number, number][] = [];
+    let total = 0;
+    for (let i = 0; i < route.length; i++) {
+      const [x, y] = toScreen(this.P, route[i].x, route[i].y, LAND_H);
+      if (i) {
+        const [px, py] = pts[pts.length - 1], n = Math.ceil(Math.hypot(x - px, y - py) / 6);
+        for (let k = 1; k <= n; k++) { const q = px + ((x - px) * k) / n, r = py + ((y - py) * k) / n; total += Math.hypot(q - pts[pts.length - 1][0], r - pts[pts.length - 1][1]); pts.push([q, r, total]); }
+      } else pts.push([x, y, 0]);
+    }
+    const reach = (x: number, y: number) => {
+      let best = 0, bd = Infinity;
+      for (const [px, py, c] of pts) { const d = (px - x) ** 2 + (py - y) ** 2; if (d < bd) { bd = d; best = c; } }
+      return lead + (INTRO_ROAD * best) / (total || 1);
+    };
+    const bare = makeCanvas(this.terrainImg.width, this.terrainImg.height);
+    (bare.getContext('2d') as CanvasRenderingContext2D).putImageData(this.terrainImg, 0, 0);
+    for (const d of [...this.statics, ...this.netStatics]) {
+      const left = d.sx - d.srcX, w = (d.img as { width: number }).width;
+      if (d.land) continue;
+      const cx = left + w / 2, by = d.sy + d.h, j = hash2(Math.round(cx), Math.round(by), 3);
+      d.at = reach(cx, by) + (d.tree ? 0.15 + j * 0.6 : 0.08 + j * 0.2);
+    }
+    this.intro = { start: performance.now(), lead, pts, total, bare };
+    return (x: number, y: number) => { const [a, b] = toScreen(this.P, x, y, LAND_H); return reach(a, b); };
+  }
+
   frame(tod: number, time: number, dyn: DynSprite[], people: Float32Array, peopleCount: number, overlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void, labels?: (sc: CanvasRenderingContext2D, toPx: (x: number, y: number, h?: number) => [number, number]) => void, underlay?: (g: CanvasRenderingContext2D, view: { x: number; y: number }) => void) {
     const s = this.scale();
     const sw = this.screen.width, sh = this.screen.height;
@@ -315,7 +358,19 @@ export class Renderer {
     grd.addColorStop(0, `rgb(${BG_TOP})`); grd.addColorStop(1, `rgb(${BG_BOT})`);
     g.fillStyle = grd;
     g.fillRect(0, 0, bw, bh);
-    g.drawImage(this.ground as CanvasImageSource, -ix, -iy);
+    const intro = this.intro, it = intro ? (performance.now() - intro.start) / 1000 : 0;
+    if (intro && it > intro.lead + INTRO_ROAD + 2) { this.intro = null; for (const d of [...this.statics, ...this.netStatics]) d.at = undefined; }
+    if (intro && this.intro) {
+      // the bare land everywhere, the finished ground (road and drives) only where the road has reached
+      g.drawImage(intro.bare as CanvasImageSource, -ix, -iy);
+      const L = clamp((it - intro.lead) / INTRO_ROAD, 0, 1) * intro.total;
+      g.save();
+      g.beginPath();
+      for (const [x, y, c] of intro.pts) { if (c > L) break; g.moveTo(x - ix + 30, y - iy); g.arc(x - ix, y - iy, 30, 0, Math.PI * 2); }
+      g.clip();
+      g.drawImage(this.ground as CanvasImageSource, -ix, -iy);
+      g.restore();
+    } else g.drawImage(this.ground as CanvasImageSource, -ix, -iy);
     this.drawSparkles(g, ix, iy, bw, bh, time);
     if (underlay) underlay(g, { x: ix, y: iy });
     // depth-sorted objects
@@ -331,6 +386,18 @@ export class Renderer {
       const kp = pi < pOrder.length ? people[pOrder[pi] * 6 + 2] : Infinity;
       if (ks <= kd && ks <= kp) {
         const d = vis[si++];
+        if (d.at !== undefined && this.intro) {
+          // drop from above and land with a little settle
+          const k = (it - d.at) / (d.tree ? 0.3 : 0.45);
+          if (k <= 0) continue;
+          if (k < 1) {
+            const off = d.tree ? 0 : -46 * (1 - k) ** 3 + Math.sin(k * Math.PI) * 2, sq = d.tree ? k : 1;
+            g.globalAlpha = Math.min(1, k * 3);
+            g.drawImage(d.img as CanvasImageSource, d.srcX, 0, d.srcW, d.h, d.sx - ix, d.sy - iy + off + d.h * (1 - sq), d.srcW, d.h * sq);
+            g.globalAlpha = 1;
+            continue;
+          }
+        }
         g.drawImage(d.img as CanvasImageSource, d.srcX, 0, d.srcW, d.h, d.sx - ix, d.sy - iy, d.srcW, d.h);
       } else if (kd <= kp) {
         const d = dyn[di++];

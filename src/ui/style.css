@@ -484,7 +484,6 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .side.next:hover .ar, .side.next.new .ar { animation: nudge-r 900ms infinite; }
 @keyframes nudge-r { 50% { transform: translateX(5px); } }
 @keyframes nudge-l { 50% { transform: translateX(-5px); } }
-.stations { animation: fade-in 400ms ease both; }
 @keyframes fade-in { from { opacity: 0; } }
 .nv { position: relative; height: 68px; min-width: 68px; border-radius: 34px; cursor: pointer; background: var(--cream); border: 4px solid var(--c); display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 6px; box-sizing: border-box; transition: transform 140ms var(--pop), background 200ms; }
 .nv.on { background: var(--night); padding: 0 18px 0 8px; }
@@ -502,3 +501,18 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .peek { position: fixed; width: 260px; pointer-events: none; z-index: 4; animation: pop 200ms var(--pop); }
 .peek .card { animation: none; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); }
 .peek .card::before, .peek .card::after { display: none; }
+
+/* career intro: clouds part as the camera dives, stops pop up as the road reaches them */
+.clouds { position: fixed; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+.clouds::before { content: ''; position: absolute; inset: 0; background: linear-gradient(#d6e8fa, #a9c7ea); animation: veil 500ms ease-out 50ms forwards paused; }
+.clouds.go::before, .clouds.go i { animation-play-state: running; }
+@keyframes veil { to { opacity: 0; } }
+.clouds i { position: absolute; width: var(--w); height: var(--w); margin: calc(var(--w) * -0.5) 0 0 calc(var(--w) * -0.5); border-radius: 50%; background: #fff;
+  box-shadow: calc(var(--w) * 0.62) calc(var(--w) * 0.18) 0 calc(var(--w) * -0.08) #fff, calc(var(--w) * -0.6) calc(var(--w) * 0.22) 0 calc(var(--w) * -0.14) #fff,
+    calc(var(--w) * 1.1) calc(var(--w) * 0.34) 0 calc(var(--w) * -0.22) #f4f8fd, calc(var(--w) * -1.05) calc(var(--w) * 0.36) 0 calc(var(--w) * -0.26) #f4f8fd,
+    0 calc(var(--w) * 0.2) 0 0 #e3edf8, calc(var(--w) * 0.62) calc(var(--w) * 0.32) 0 calc(var(--w) * -0.08) #cddcef, calc(var(--w) * -0.6) calc(var(--w) * 0.36) 0 calc(var(--w) * -0.14) #cddcef;
+  animation: cloud-part 1.05s cubic-bezier(0.45, 0, 0.7, 0.6) var(--del) forwards paused; }
+@keyframes cloud-part { 75% { opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(3); opacity: 0; } }
+.stn > b { animation: stn-pop 420ms var(--pop) var(--d, 0s) both; }
+.stn .sd, .stn .nm { animation: fade-in 300ms ease calc(var(--d, 0s) + 0.25s) both; }
+@keyframes stn-pop { from { scale: 0; } }

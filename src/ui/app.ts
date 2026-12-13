@@ -7,13 +7,16 @@ import { pixImg, pixIcon, toolIcon, ToolIcon, PIX } from './icons';
 import { audio, sfx } from '../audio';
 import { heatFacts, HeatLayer, Fact, homeMoods, moodOf, worstPart } from '../game/analysis';
 import { HEAT_LIVE_LEVEL, HEAT_COL } from '../game/game';
-import { fmtTime, fmtMoney, fmtCo2 } from '../util';
+import { fmtTime, fmtMoney, fmtCo2, hash2 } from '../util';
 import { LINE_COLORS, LineMode, VEHICLE_WORD } from '../sim/plan';
 import { DEADLINE, SHOW_TIME, FAN_SPREAD, Person, TransitParts, LostCause, stopName, weatherAt, Weather, Forecast, DOCK_BIKES } from '../sim/sim';
 import { STOP_COST, BASE_COST, HIRE_COST, planOffset } from '../sim/build';
 import { thumbnail } from './thumb';
 import { buildRegion, Region, ISLE_W, ISLE_H } from '../game/career';
 import { WalkGrid } from '../sim/walk';
+import { INTRO_ROAD } from '../render/renderer';
+
+interface CareerView { g: Game; c: Region; walk?: WalkGrid; warming?: boolean; fit?: number; intro?: { start: number; lead: number; clouds: boolean; nextThud: number } }
 import { nightness } from '../render/renderer';
 
 type Screen = 'menu' | 'picker' | 'game';
@@ -56,8 +59,8 @@ export class App {
   fps = 60;
   fpsEl: HTMLElement | null = null;
   pickerChapter = 1;
-  private career: { g: Game; c: Region; walk?: WalkGrid; warming?: boolean } | null = null;
-  private regions = new Map<number, { g: Game; c: Region; walk?: WalkGrid; warming?: boolean }>();
+  private career: CareerView | null = null;
+  private regions = new Map<number, CareerView>();
   private careerEl: HTMLElement | null = null;
   private careerNav: ((d: number) => void) | null = null;
   modalOpen = false;
@@ -132,6 +135,14 @@ export class App {
   private updateDemo(d: Game, dt: number) {
     const cr = this.career;
     if (cr && d === cr.g) {
+      if (cr.intro) {
+        // the dive through the clouds, then the world builds itself; traffic starts once it stands
+        const t = (performance.now() - cr.intro.start) / 1000;
+        if (cr.intro.clouds && cr.fit) d.camTarget.scale = cr.fit * (0.5 + 0.5 * (1 - (1 - Math.min(1, t / 1.3)) ** 3));
+        if (t > cr.intro.nextThud && t < cr.intro.lead + INTRO_ROAD + 0.4) { sfx('place', { vol: 0.35, rate: 0.9 + Math.random() * 0.4 }); cr.intro.nextThud = t + 0.14 + Math.random() * 0.08; }
+        if (t < cr.intro.lead + INTRO_ROAD + 0.8) return;
+        cr.intro = undefined;
+      }
       if (d.sim?.done) d.stopRun();
       if (d.phase === 'run' || cr.warming) return;
       const sim = d.makeSim();
@@ -291,7 +302,7 @@ export class App {
       <div class="menu-rank"><span class="medal">${pixImg('star', INK, 3)}</span><b>${totalStars()}</b><span>${rank()}</span></div>`;
     this.ui.appendChild(el);
     this.bindButtons(el);
-    el.querySelector('[data-a=play]')!.addEventListener('click', () => this.fade(() => this.showPicker()));
+    el.querySelector('[data-a=play]')!.addEventListener('click', () => this.showPicker(true));
     el.querySelector('[data-a=settings]')!.addEventListener('click', () => this.settings());
     el.querySelector('[data-a=credits]')!.addEventListener('click', () => this.credits());
     el.querySelector('[data-a=quit]')?.addEventListener('click', () => window.desktop!.quit());
@@ -307,8 +318,8 @@ export class App {
     return [...LEVELS.slice(from), ...LEVELS.slice(0, from)].find((l) => unlocked(l.id) && !save.levels[l.id]?.done) ?? last ?? LEVELS[0];
   }
 
-  /** The career: one island cluster per chapter, every level a stop on the road across it. */
-  showPicker() {
+  /** The career: one island cluster per chapter, every level a stop on the road across it. From the menu it opens through the clouds. */
+  showPicker(clouds = false) {
     this.screen = 'picker';
     this.game = null;
     this.ui.innerHTML = '';
@@ -336,6 +347,7 @@ export class App {
     const show = (ch: number) => {
       this.pickerChapter = ch;
       let cr = this.regions.get(ch);
+      const fresh = !cr;
       if (!cr) {
         const c = buildRegion(ch);
         const g = new Game(c.def, this.r, { changed() {}, tick() {}, finished() {}, toast() {}, tip() {} });
@@ -348,18 +360,25 @@ export class App {
       }
       this.career = cr;
       const g = cr.g;
-      this.r.setWorld(g.world);
+      if (g.phase === 'run') g.stopRun();
+      // a new Game has just set its world on the renderer
+      if (!fresh && this.r.world !== g.world) this.r.setWorld(g.world);
       this.r.world.net = g.plan.net;
       this.r.networkChanged();
+      const dive = first && clouds, lead = dive ? 0.85 : 0.25;
+      const reach = this.r.startIntro((cr.c.def.solution[0] as { pts: [number, number][] }).pts.map(([x, y]) => ({ x, y })), lead);
+      cr.intro = { start: performance.now(), lead, clouds: dive, nextThud: lead };
       const dpr = this.r.dpr, nativeW = (ISLE_W + ISLE_H) * 16 + 40, nativeH = (ISLE_W + ISLE_H) * 8 + 40;
       const s = Math.max(1, Math.floor(Math.min((innerWidth - 160) * dpr / nativeW, (innerHeight - 210) * dpr / nativeH) * 4) / 4);
-      g.camTarget = { x: ISLE_W / 2, y: ISLE_H / 2, scale: s };
-      g.scaleF = s;
-      this.r.cam = { x: ISLE_W / 2, y: ISLE_H / 2, zoom: s / dpr };
+      cr.fit = s;
+      const s0 = cr.intro.clouds ? s * 0.5 : s;
+      g.camTarget = { x: ISLE_W / 2, y: ISLE_H / 2, scale: s0 };
+      g.scaleF = s0;
+      this.r.cam = { x: ISLE_W / 2, y: ISLE_H / 2, zoom: s0 / dpr };
       stations.innerHTML = cr.c.nodes.map((n) => {
         const l = levelById(n.id)!, p = save.levels[l.id], on = unlocked(l.id);
         const cls = p?.done ? 'done' : on ? 'open' : 'locked';
-        return `<button class="stn here ${cls} ${l === target ? 'cur' : ''}" data-id="${l.id}" style="--c:${on ? hue(ch) : '#5c6780'}"><b>${levelNum(l)}</b>${p?.done ? `<span class="sd">${[1, 2, 3].map((k) => `<i class="${p.stars >= k ? 'on' : ''}"></i>`).join('')}</span>` : ''}<span class="nm ${n.below ? 'below' : ''}">${l.name}</span></button>`;
+        return `<button class="stn here ${cls} ${l === target ? 'cur' : ''}" data-id="${l.id}" style="--c:${on ? hue(ch) : '#5c6780'};--d:${(reach(n.x, n.y) + 0.1).toFixed(2)}s"><b>${levelNum(l)}</b>${p?.done ? `<span class="sd">${[1, 2, 3].map((k) => `<i class="${p.stars >= k ? 'on' : ''}"></i>`).join('')}</span>` : ''}<span class="nm ${n.below ? 'below' : ''}">${l.name}</span></button>`;
       }).join('');
       stations.style.animation = 'none'; void stations.offsetWidth; stations.style.animation = '';
       const ls = LEVELS.filter((l) => l.chapter === ch), got = ls.reduce((t, l) => t + (save.levels[l.id]?.stars ?? 0), 0);
@@ -400,9 +419,30 @@ export class App {
         });
       });
       peek.classList.add('hidden');
+      first = false;
       this.placeStations();
     };
-    show(target.chapter);
+    let first = true;
+    if (clouds) {
+      // a bank of clouds over the screen that parts outward as the camera dives in
+      const cl = document.createElement('div');
+      cl.className = 'clouds';
+      const puffs: string[] = [];
+      for (let i = 0; i < 22; i++) {
+        const x = (i < 16 ? (i % 4) / 3 : 0.3 + hash2(i, 1) * 0.4) * 100 + (hash2(i, 2) - 0.5) * 16, y = (i < 16 ? Math.floor(i / 4) / 3 : 0.3 + hash2(i, 3) * 0.4) * 100 + (hash2(i, 4) - 0.5) * 14;
+        const dx = x - 50 || 1, dy = y - 50 || 1, m = Math.hypot(dx, dy);
+        puffs.push(`<i style="left:${x}%;top:${y}%;--w:${170 + hash2(i, 5) * 200}px;--dx:${(dx / m) * 95}vw;--dy:${(dy / m) * 95}vh;--del:${((1 - m / 70) * 0.15 + hash2(i, 6) * 0.1).toFixed(2)}s"></i>`);
+      }
+      cl.innerHTML = puffs.join('');
+      el.appendChild(cl);
+      sfx('open');
+      // build the region under full cloud, then part the clouds over it
+      requestAnimationFrame(() => setTimeout(() => {
+        show(target.chapter);
+        cl.classList.add('go');
+        setTimeout(() => cl.remove(), 1500);
+      }));
+    } else show(target.chapter);
     this.careerNav = (d: number) => {
       const n = this.pickerChapter + d;
       if (n < 1 || n > CHAPTERS.length || n === this.pickerChapter) return;
