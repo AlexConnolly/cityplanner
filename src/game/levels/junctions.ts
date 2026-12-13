@@ -11,6 +11,11 @@ const L58 = (() => {
   return m.rows();
 })();
 
+const L67 = (() => {
+  const m = new MapB(46, 30, 67).blob(6, 25, 3.5, 2, 'f').blob(40, 25, 3, 1.6, 'f').blob(38, 4, 3, 1.5, 'p').blob(10, 4, 2.4, 1.3, 'p');
+  return m.rows();
+})();
+
 export const CHJ: LevelDef[] = [
   {
     id: 57, chapter: 4, name: 'Town Square',
@@ -64,5 +69,29 @@ export const CHJ: LevelDef[] = [
     hints: ['Run it once, then open the heat view: the slow crossing glows.', 'The jam is where two big flows of offices meet head on.'],
     solution: [{ stop: 'roundabout', at: [18, 15] }],
     traps: [[], [{ stop: 'roundabout', at: [44, 15] }], [{ stop: 'roundabout', at: [31, 15] }, { stop: 'roundabout', at: [44, 15] }]],
+  },
+  {
+    id: 67, chapter: 4, name: 'Left Turn',
+    blurb: 'Half of town drives straight through the junction. The other half has to turn across them.',
+    map: L67,
+    buildings: [
+      ['tower', 40.4, 12.2, 2, 2, 90], ['tower', 43.9, 12.2, 2, 2, 90],
+      ...street('apartment', 2, 15, 3, 3, 30, 2, 2),
+      ['tower', 2, 22, 2, 2, 90], ['tower', 5.5, 22, 2, 2, 90],
+      ...avenue('apartment', 23, 1.5, 3, 3.4, 30, 2, 2),
+    ],
+    prebuilt: [
+      { draw: 'road', pts: [[1, 15], [45.5, 15]] },
+      { draw: 'road', pts: [[23, 0.6], [23, 15]] },
+      { draw: 'road', pts: [[12, 15], [12, 21], [1, 21]] },
+    ],
+    budget: 12000, star2: 8000, star3: 4000,
+    tools: ['road', 'roundabout', 'erase'],
+    carShare: 1,
+    departSpread: 16,
+    hints: ['Cars turning across oncoming traffic wait for a gap.', 'On a roundabout, nobody waits to turn.'],
+    newThings: ['Turning across traffic means waiting for a gap'],
+    solution: [{ stop: 'roundabout', at: [23, 15] }],
+    traps: [[]],
   },
 ];

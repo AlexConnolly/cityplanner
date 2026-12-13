@@ -240,7 +240,7 @@ export const CH3: LevelDef[] = [
       { draw: 'road', pts: [[2.5, 5.8], [10, 5.8], [13, 9.3], [21, 9.3], [24, 10.2], [45.5, 10.2]] },
       { draw: 'road', pts: [[11.5, 7.5], [9, 12.9]] },
     ]],
-    trapWhy: ['jam'],
+    trapWhy: ['junction'],
   },
   {
     id: 30, chapter: 5, name: 'Mountain City',

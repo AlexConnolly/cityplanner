@@ -181,6 +181,7 @@ export class Sim {
   /** Junction node -> cars its roundabout ring holds. Cars there give way only to cars heading for the same exit. */
   private roundabouts = new Map<number, number>();
   private jamAhead = new Map<number, number>();
+  private inLinks = new Map<number, Link[]>();
   stopWait = new Map<number, Person[]>();
   access = new Map<number, EdgePos[]>(); // building id -> every road its cars may arrive by
   exits = new Map<number, EdgePos[]>(); // office id -> every road its cars may leave by
@@ -777,6 +778,24 @@ export class Sim {
     return room > 0.35 ? best : -1;
   }
 
+  /** A car turning across traffic waits for a gap: anything about to cut across its path, other than turning the same way or merging into the same exit, goes first. */
+  private oncoming(g: LinkGraph, node: number, m: Move) {
+    let ins = this.inLinks.get(node);
+    if (!ins) this.inLinks.set(node, (ins = g.links.filter((l) => l.to === node)));
+    for (const l of ins) {
+      if (l.e.id === m.inE) continue;
+      for (const lane of l.lanes) {
+        const u = lane[0];
+        if (!u || l.len - u.p > TURN_GAP || (u as any).granted === node) continue;
+        const nl = u.route[u.ri + 1];
+        if (!nl) continue;
+        const a = armAt(l.e, node), b = armAt(nl.e, node);
+        if (turnOf(a, b) >= 0 && !sameDir(b, m.b) && movesConflict(a, b, m.a, m.b)) return true;
+      }
+    }
+    return false;
+  }
+
   private stepVehicles(g: LinkGraph) {
     // junction grants first: a vehicle goes when nothing that crosses or merges with its path is still in the box
     for (const [node, q] of this.queues) {
@@ -788,6 +807,7 @@ export class Sim {
         const m: Move = { inE: l.e.id, a: armAt(l.e, node), b: armAt(nl.e, node), follow: 0, clear: 0 };
         if (rb && box.filter((o) => o.clear > this.t).length >= rb) continue;
         if (box.some((o) => (o.inE === m.inE ? o.follow > this.t : rb ? sameDir(o.b, m.b) : movesConflict(o.a, o.b, m.a, m.b)))) continue;
+        if (!rb && v.type === 'car' && turnOf(m.a, m.b) < 0 && this.oncoming(g, node, m)) continue;
         const [follow, clear] = v.type === 'car' ? [0.035, JUNCTION_CLEAR] : v.type === 'bus' ? [0.06, 0.14] : [0.25, 0.3];
         m.follow = this.t + follow;
         m.clear = this.t + clear;
@@ -1308,6 +1328,8 @@ export function roadJoins(world: World, plan: Pick<Plan, 'net'>, drivers: Map<nu
 
 interface Move { inE: number; a: number; b: number; follow: number; clear: number }
 const LANE_SKEW = 0.2;
+/** Tiles from the junction inside which an oncoming car is too close to turn in front of. */
+const TURN_GAP = 1.5;
 
 /** Outward direction of an edge at one of its end nodes. */
 function armAt(e: NetEdge, node: number) {
@@ -1316,15 +1338,15 @@ function armAt(e: NetEdge, node: number) {
   return Math.atan2(q.y - p.y, q.x - p.x);
 }
 
+/** Cars a minute a busy lane carries, junctions and merges included. */
+const LANE_RATE = 4.5;
+const sameDir = (x: number, y: number) => Math.abs(((x - y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 1e-6;
+
 /**
  * Do two movements through a junction get in each other's way? Each is given by the outward directions of its entry and exit
  * roads. Cars keep right, so a car enters on one side of its road and leaves on the other: the paths are chords between those
  * points round the junction, and two paths conflict when their chords cross or they share an exit.
  */
-/** Cars a minute a busy lane carries, junctions and merges included. */
-const LANE_RATE = 4.5;
-const sameDir = (x: number, y: number) => Math.abs(((x - y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 1e-6;
-
 export function movesConflict(a1: number, b1: number, a2: number, b2: number) {
   const TAU = Math.PI * 2, norm = (x: number) => ((x % TAU) + TAU) % TAU;
   const same = (x: number, y: number) => Math.abs(norm(x - y + Math.PI) - Math.PI) < 1e-6;

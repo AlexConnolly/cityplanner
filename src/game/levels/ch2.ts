@@ -235,7 +235,7 @@ export const CH2: LevelDef[] = [
       { draw: 'road', pts: [[3, 8.2], [43.5, 8.2]] },
       { draw: 'road', pts: [[18, 8.2], [18, 12.6]] },
     ]],
-    trapWhy: ['jam'],
+    trapWhy: ['junction'],
   },
   {
     id: 20, chapter: 3, name: 'Suburbia',
