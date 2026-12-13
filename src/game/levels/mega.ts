@@ -17,6 +17,14 @@ for (const x of [34, 37.5, 41, 44.5, 53.5, 57, 60.5, 64]) for (const y of [27.2,
 const homes: BSpec[] = [];
 for (const y of [6, 18, 42, 54]) for (const x0 of [12, 32, 72, 92]) homes.push(...street('apartment', x0, y, 3, 2.8, 20, 2, 1.4));
 
+const L63 = (() => {
+  const m = new MapB(112, 40, 63).line([[70, -1], [71, 20], [69, 41]], 3, '~', 0.6);
+  m.blob(30, 4, 6, 2.2, 'f').blob(82, 36, 6, 2.2, 'f').blob(50, 36, 5, 2, 'p').blob(52, 4, 4, 1.6, 'p');
+  return m.rows();
+})();
+const subs: BSpec[] = [];
+for (const y of [14, 30]) for (const x0 of [4, 92]) subs.push(...street('apartment', x0, y, 6, 2.8, 20, 2, 1.4));
+
 export const CHM: LevelDef[] = [
   {
     id: 62, chapter: 9, name: 'Downtown',
@@ -34,5 +42,46 @@ export const CHM: LevelDef[] = [
       { draw: 'road', pts: [[30, 33.8], [70, 33.8]] },
     ],
     traps: [[], [{ draw: 'road', pts: [[10, 26.2], [90, 26.2]] }]],
+  },
+  {
+    id: 63, chapter: 9, name: 'Metro',
+    blurb: 'Two big suburbs at either end of one long avenue, and the towers in the middle. The avenue will never carry them all.',
+    map: L63,
+    buildings: [
+      ...[40, 43.5, 47, 53, 56.5, 60].flatMap((x): BSpec[] => [['tower', x, 17.2, 2, 2, 75], ['tower', x, 20.8, 2, 2, 75]]),
+      ...subs,
+    ],
+    prebuilt: [
+      { draw: 'road', pts: [[1, 20], [111.5, 20]] },
+      { draw: 'road', pts: [[2, 14], [22, 14]] },
+      { draw: 'road', pts: [[2, 30], [22, 30]] },
+      { draw: 'road', pts: [[90, 14], [110, 14]] },
+      { draw: 'road', pts: [[90, 30], [110, 30]] },
+      { draw: 'road', pts: [[2, 14], [2, 30]] },
+      { draw: 'road', pts: [[22, 14], [22, 30]] },
+      { draw: 'road', pts: [[90, 14], [90, 30]] },
+      { draw: 'road', pts: [[110, 14], [110, 30]] },
+    ],
+    budget: 800000, star2: 770000, star3: 745000,
+    tools: ['road', 'highway', 'rail', 'station', 'bus', 'line', 'erase'],
+    features: ['raised'],
+    carShare: 0.3,
+    hints: ['Rail crosses roads only when raised.', 'Most people here have no car. Put a station at each end of downtown.', 'One line end to end uses its trains both ways.'],
+    solution: [
+      { draw: 'rail', pts: [[3, 24.5], [109, 24.5]], raised: true },
+      { stop: 'station', at: [12, 24.5] },
+      { stop: 'station', at: [43, 24.5] },
+      { stop: 'station', at: [58, 24.5] },
+      { stop: 'station', at: [100, 24.5] },
+      { line: 'train', stops: [[12, 24.5], [43, 24.5], [58, 24.5], [100, 24.5]], vehicles: 4 },
+    ],
+    newThings: ['Metro: one long line, many trains'],
+    traps: [[], [
+      { draw: 'rail', pts: [[3, 24.5], [109, 24.5]], raised: true },
+      { stop: 'station', at: [12, 24.5] },
+      { stop: 'station', at: [50, 24.5] },
+      { stop: 'station', at: [100, 24.5] },
+      { line: 'train', stops: [[12, 24.5], [50, 24.5], [100, 24.5]], vehicles: 3 },
+    ]],
   },
 ];
