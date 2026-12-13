@@ -186,6 +186,10 @@ export class App {
         if (e.key === 'Escape') this.closeTopModal();
         return;
       }
+      if (this.screen === 'picker' && this.sheet) {
+        if (e.key === 'Escape') this.closeSheet();
+        return;
+      }
       if (this.screen === 'picker' && this.careerNav) {
         if (e.key === 'ArrowLeft' || e.key === 'a') this.careerNav(-1);
         if (e.key === 'ArrowRight' || e.key === 'd') this.careerNav(1);
@@ -321,6 +325,7 @@ export class App {
   /** The career: one island cluster per chapter, every level a stop on the road across it. From the menu it opens through the clouds. */
   showPicker(clouds = false) {
     this.screen = 'picker';
+    this.sheet = null;
     this.game = null;
     this.ui.innerHTML = '';
     this.ui.classList.remove('heat-mode');
@@ -332,7 +337,7 @@ export class App {
     const el = document.createElement('div');
     el.className = 'screen career world';
     el.innerHTML = `<div class="career-head">
-        <button class="rbtn" data-a="back" title="Back">${pixImg('back', LT, 4)}</button>
+        <div class="hl"><button class="rbtn" data-a="back" title="Back">${pixImg('back', LT, 4)}</button><button class="rbtn" data-a="all" title="All levels">${pixImg('grid', LT, 4)}</button></div>
         <div class="rankbar dark"><span class="medal">${pixImg('star', INK, 3)}</span><b>${stars}</b><div><span>${rank(stars)}</span><i><em style="width:${nr ? ((stars - prev) / (nr.at - prev)) * 100 : 100}%"></em></i></div></div>
       </div>
       <button class="side prev" data-d="-1"></button>
@@ -454,6 +459,62 @@ export class App {
     el.querySelectorAll<HTMLElement>('.nv').forEach((b) => b.addEventListener('click', () => this.careerNav!(+b.dataset.ch! - this.pickerChapter)));
     this.bindButtons(el.querySelector('.career-head') as HTMLElement);
     el.querySelector('[data-a=back]')!.addEventListener('click', () => this.fade(() => { this.showMenuBackground(); this.showMenu(); }));
+    el.querySelector('[data-a=all]')!.addEventListener('click', () => this.allLevels(el, (ch) => this.careerNav!(ch - this.pickerChapter)));
+  }
+
+  private sheet: HTMLElement | null = null;
+
+  /** Every level at a glance, chapter by chapter, for when the player wants to find what is left rather than follow the road. */
+  private allLevels(host: HTMLElement, goRegion: (ch: number) => void) {
+    if (this.sheet) { this.closeSheet(); return; }
+    sfx('open');
+    const hue = (id: number) => LINE_HUE[(id - 1) % LINE_HUE.length];
+    const todo = (l: LevelDef) => unlocked(l.id) && (save.levels[l.id]?.stars ?? 0) < 3;
+    const n = LEVELS.filter(todo).length;
+    const el = document.createElement('div');
+    el.className = 'sheet';
+    el.innerHTML = `<div class="sh-bar dark">
+        <button class="sh-f on" data-f="all">${pixImg('grid', LT, 3)}<b>${LEVELS.length}</b></button>
+        <button class="sh-f" data-f="todo">${pixImg('star', '#ffd23f', 3)}<b>${n}</b><span>to do</span></button>
+        <button class="rbtn sm" data-a="x" title="Close">${pixImg('cross', LT, 3)}</button>
+      </div>
+      <div class="sh-body">${CHAPTERS.map((ch) => {
+        const ls = LEVELS.filter((l) => l.chapter === ch.id), got = ls.reduce((t, l) => t + (save.levels[l.id]?.stars ?? 0), 0), open = ls.some((l) => unlocked(l.id));
+        return `<section style="--c:${open ? hue(ch.id) : '#5c6780'}" class="${open ? '' : 'locked'} ${ls.some(todo) ? 'has' : ''}">
+          <button class="sh-ch" data-ch="${ch.id}"><span class="rg-i"><img src="${toolIcon(CH_ICON[ch.id - 1], 2)}"></span><b>${ch.name}</b><span class="st">${pixImg('star', '#ffd23f', 2)} ${got}/${ls.length * 3}</span></button>
+          <div class="sh-row">${ls.map((l) => {
+            const p = save.levels[l.id], on = unlocked(l.id), stars = p?.stars ?? 0;
+            return `<button class="at ${on ? (p?.done ? (stars >= 3 ? 'full' : 'done') : 'new') : 'locked'} ${todo(l) ? 'todo' : ''}" data-id="${l.id}"><span class="cd-th" style="background-image:url(${thumbnail(l)})"><span class="n">${levelNum(l)}</span>${on ? '' : `<span class="lockico">${pixImg('lock', '#fff6e5', 4)}</span>`}</span><span class="at-t">${l.name}</span><span class="at-s">${[1, 2, 3].map((k) => `<i class="${stars >= k ? 'on' : ''}"></i>`).join('')}</span></button>`;
+          }).join('')}</div></section>`;
+      }).join('')}</div>`;
+    host.appendChild(el);
+    this.sheet = el;
+    el.querySelectorAll<HTMLElement>('.sh-f').forEach((b) => b.addEventListener('click', () => {
+      sfx('toggle');
+      el.querySelectorAll('.sh-f').forEach((x) => x.classList.toggle('on', x === b));
+      el.classList.toggle('only-todo', b.dataset.f === 'todo');
+    }));
+    el.querySelector('[data-a=x]')!.addEventListener('click', () => this.closeSheet());
+    el.querySelectorAll<HTMLElement>('.sh-ch').forEach((b) => b.addEventListener('click', () => { this.closeSheet(); goRegion(+b.dataset.ch!); }));
+    el.querySelectorAll<HTMLElement>('.at').forEach((b) => {
+      b.addEventListener('mouseenter', () => sfx('hover'));
+      b.addEventListener('click', () => {
+        const l = levelById(+b.dataset.id!)!;
+        if (!unlocked(l.id)) { sfx('invalid'); this.toast('Clear an earlier level to unlock this one'); return; }
+        sfx('click');
+        this.sheet = null;
+        this.fade(() => this.startLevel(l));
+      });
+    });
+  }
+
+  private closeSheet() {
+    const el = this.sheet;
+    if (!el) return;
+    this.sheet = null;
+    sfx('close');
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 200);
   }
 
   /** Pin the career stations to the world as the camera moves. */
@@ -1074,9 +1135,7 @@ function logo() {
 
 /** A short pop on a number that just changed. */
 function bump(el: HTMLElement) {
-  el.classList.remove('bump');
-  void el.offsetWidth;
-  el.classList.add('bump');
+  el.animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(.2,1.5,.4,1)' });
 }
 
 function short(v: number) {

@@ -28,6 +28,9 @@ export interface Drawable {
   land?: boolean;
 }
 
+/** Every static sprite drawn once into one image, with the depth of the frontmost opaque sprite at each pixel. */
+interface StaticLayer { img: Img; x: number; y: number; w: number; depth: Float32Array }
+
 /** Seconds the intro road takes to lay itself from end to end. */
 export const INTRO_ROAD = 1.8;
 
@@ -164,6 +167,7 @@ export class Renderer {
     }
     list.sort((a, b) => a.key - b.key);
     this.statics = list;
+    this.layer = null;
   }
 
   /** Slice a footprint sprite into 16px screen strips with correct depth keys. */
@@ -216,6 +220,7 @@ export class Renderer {
     for (const e of edges) this.collectLamps(e);
     decks.sort((a, b) => a.key - b.key);
     this.netStatics = decks;
+    this.layer = null;
   }
 
   private bakeEdgeDecks(e: NetEdge, out: Drawable[]) {
@@ -306,6 +311,62 @@ export class Renderer {
    * tod: minutes after 17:00. dyn: dynamic sprites. underlay / overlay: drawn in buffer space before / after objects.
    * labels: drawn on the screen canvas at full resolution; toPx maps buffer world coords to screen pixels.
    */
+  /** Draw the static sprites from one pre-drawn layer, redrawing only those in front of each moving thing. */
+  layered = true;
+  private layer: StaticLayer | null = null;
+
+  private buildLayer(): StaticLayer {
+    const all = this.visibleStatics(-1e9, -1e9, 2e9, 2e9);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const d of all) { x0 = Math.min(x0, d.sx); y0 = Math.min(y0, d.sy); x1 = Math.max(x1, d.sx + d.srcW); y1 = Math.max(y1, d.sy + d.h); }
+    if (!all.length) { x0 = y0 = 0; x1 = y1 = 1; }
+    const img = makeCanvas(x1 - x0, y1 - y0), g = img.getContext('2d') as CanvasRenderingContext2D;
+    // the depth of the frontmost sprite at each pixel, so a moving thing only pays for occlusion where something really covers it
+    const W = x1 - x0, depth = new Float32Array(W * (y1 - y0)).fill(-Infinity), alpha = new Map<Img, Uint8ClampedArray>();
+    for (const d of all) {
+      g.drawImage(d.img as CanvasImageSource, d.srcX, 0, d.srcW, d.h, d.sx - x0, d.sy - y0, d.srcW, d.h);
+      const iw = (d.img as { width: number }).width;
+      let a = alpha.get(d.img);
+      if (!a) { a = ((d.img.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, iw, (d.img as { height: number }).height)).data; alpha.set(d.img, a); }
+      for (let yy = 0; yy < d.h; yy++) {
+        const row = (d.sy - y0 + yy) * W + d.sx - x0, src = yy * iw + d.srcX;
+        for (let xx = 0; xx < d.srcW; xx++) if (a[(src + xx) * 4 + 3] > 160) depth[row + xx] = d.key;
+      }
+    }
+    return { img, x: x0, y: y0, w: W, depth };
+  }
+
+  /**
+   * After drawing a moving thing into the box (cache px) at depth `key`, copy back from the layer every pixel whose frontmost
+   * static sprite is in front of it. Runs of such pixels that line up row over row are copied as one rectangle.
+   */
+  private occlude(g: CanvasRenderingContext2D, L: StaticLayer, x: number, y: number, w: number, h: number, key: number, ix: number, iy: number) {
+    const xa = Math.max(0, x - L.x), xb = Math.min(L.w, x + w - L.x), H = L.depth.length / L.w, D = L.depth;
+    let ra = -1, rb = -1, r0 = 0;
+    const flush = (end: number) => { if (ra >= 0) g.drawImage(L.img as CanvasImageSource, ra, r0, rb - ra, end - r0, ra + L.x - ix, r0 + L.y - iy, rb - ra, end - r0); };
+    const ye = Math.min(H, y + h - L.y);
+    for (let yy = Math.max(0, y - L.y); yy < ye; yy++) {
+      const row = yy * L.w;
+      let xx = xa, a = -1, b = -1, more = false;
+      // the first run on this row; a row with more than one run is copied run by run
+      while (xx < xb && !(D[row + xx] > key)) xx++;
+      if (xx < xb) { a = xx; while (xx < xb && D[row + xx] > key) xx++; b = xx; while (xx < xb && !(D[row + xx] > key)) xx++; more = xx < xb; }
+      if (a === ra && b === rb && !more) continue;
+      flush(yy);
+      ra = -1;
+      if (a < 0) continue;
+      if (!more) { ra = a; rb = b; r0 = yy; continue; }
+      for (let x0 = xa; x0 < xb; ) {
+        while (x0 < xb && !(D[row + x0] > key)) x0++;
+        let x1 = x0;
+        while (x1 < xb && D[row + x1] > key) x1++;
+        if (x1 > x0) g.drawImage(L.img as CanvasImageSource, x0, yy, x1 - x0, 1, x0 + L.x - ix, yy + L.y - iy, x1 - x0, 1);
+        x0 = x1;
+      }
+    }
+    flush(ye);
+  }
+
   private intro: { start: number; lead: number; pts: [number, number, number][]; total: number; bare: Img } | null = null;
 
   /**
@@ -374,13 +435,38 @@ export class Renderer {
     this.drawSparkles(g, ix, iy, bw, bh, time);
     if (underlay) underlay(g, { x: ix, y: iy });
     // depth-sorted objects
-    const vis = this.visibleStatics(ix, iy, bw, bh);
+    const night = nightness(tod);
+    const fast = this.layered && !this.intro;
+    const vis = !fast || night > 0.01 ? this.visibleStatics(ix, iy, bw, bh) : [];
     dyn.sort((a, b) => a.key - b.key);
+    if (fast) {
+      const L = (this.layer ??= this.buildLayer());
+      g.drawImage(L.img as CanvasImageSource, L.x - ix, L.y - iy);
+      const pOrder = this.sortPeople(people, peopleCount);
+      let di = 0, pi = 0;
+      while (di < dyn.length || pi < pOrder.length) {
+        const kd = di < dyn.length ? dyn[di].key : Infinity;
+        const kp = pi < pOrder.length ? people[pOrder[pi] * 6 + 2] : Infinity;
+        if (kd <= kp) {
+          const d = dyn[di++], x = Math.round(d.x + d.spr.ox), y = Math.round(d.y + d.spr.oy);
+          if (x - ix > bw || y - iy > bh || x + d.spr.w - ix < 0 || y + d.spr.h - iy < 0) continue;
+          if (d.alpha !== undefined) g.globalAlpha = d.alpha;
+          g.drawImage(d.spr.canvas as CanvasImageSource, x - ix, y - iy);
+          g.globalAlpha = 1;
+          this.occlude(g, L, x, y, d.spr.w, d.spr.h, kd, ix, iy);
+        } else {
+          const i = pOrder[pi++], x = Math.round(people[i * 6]), y = Math.round(people[i * 6 + 1]);
+          if (x - ix < -4 || y - iy < -1 || x - ix > bw + 4 || y - iy > bh + 9) continue;
+          this.drawPerson(g, people, i, ix, iy, time);
+          this.occlude(g, L, x - 2, y - 8, 6, 10, kp, ix, iy);
+        }
+      }
+    }
     let si = 0, di = 0;
     // people are drawn as tiny figures sorted alongside dynamic sprites
-    const pOrder = this.sortPeople(people, peopleCount);
+    const pOrder = fast ? [] : this.sortPeople(people, peopleCount);
     let pi = 0;
-    while (si < vis.length || di < dyn.length || pi < pOrder.length) {
+    while (!fast && (si < vis.length || di < dyn.length || pi < pOrder.length)) {
       const ks = si < vis.length ? vis[si].key : Infinity;
       const kd = di < dyn.length ? dyn[di].key : Infinity;
       const kp = pi < pOrder.length ? people[pOrder[pi] * 6 + 2] : Infinity;
@@ -416,7 +502,6 @@ export class Renderer {
     g.fillStyle = `rgb(${tr | 0},${tg | 0},${tb | 0})`;
     g.fillRect(0, 0, bw, bh);
     g.globalCompositeOperation = 'source-over';
-    const night = nightness(tod);
     if (night > 0.01) this.glowPass(vis, dyn, ix, iy, bw, bh, night, time);
     if (this.weather !== 'clear' && this.wetK > 0) this.drawWeather(g, ix, iy, bw, bh, time);
     // blit with sub-pixel offset for smooth scrolling

@@ -614,11 +614,19 @@ export class Sim {
     p.x = p.home.door.x; p.y = p.home.door.y;
   }
 
+  /** Ground road edges with their bounding boxes; the network does not change during a run. */
+  private roadBoxes: { e: NetEdge; x0: number; y0: number; x1: number; y1: number }[] | null = null;
+
   private findCrossings(path: Pt[]) {
     const out: Person['cross'] = [];
     const end = path[path.length - 1];
-    for (const e of this.plan.net.edges.values()) {
-      if (e.kind !== 'road') continue;
+    this.roadBoxes ??= [...this.plan.net.edges.values()].filter((e) => e.kind === 'road').map((e) => ({
+      e, x0: Math.min(...e.pts.map((p) => p.x)), y0: Math.min(...e.pts.map((p) => p.y)), x1: Math.max(...e.pts.map((p) => p.x)), y1: Math.max(...e.pts.map((p) => p.y)),
+    }));
+    let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
+    for (const p of path) { px0 = Math.min(px0, p.x); py0 = Math.min(py0, p.y); px1 = Math.max(px1, p.x); py1 = Math.max(py1, p.y); }
+    for (const { e, x0, y0, x1, y1 } of this.roadBoxes) {
+      if (x0 > px1 || x1 < px0 || y0 > py1 || y1 < py0) continue;
       for (let i = 0; i < path.length - 1; i++) {
         for (let j = 0; j < e.pts.length - 1; j++) {
           if (e.pts[j].h > 0.05 || e.pts[j + 1].h > 0.05) continue;

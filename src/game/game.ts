@@ -742,11 +742,13 @@ export class Game {
     if (this.phase === 'run' && this.sim && !this.paused) {
       this.acc += dt * this.speed;
       let steps = 0;
+      // at high speed a busy city may not keep up: it runs slower rather than dropping frames
+      const t0 = performance.now();
       while (this.acc >= DT && steps < 600) {
         this.sim.tick();
         this.acc -= DT;
         steps++;
-        if (this.sim.done) break;
+        if (this.sim.done || performance.now() - t0 > 6) break;
       }
       if (this.acc > DT * 4) this.acc = 0;
       const home = this.sim.people.filter((p) => p.state === 'home').length;
@@ -1541,12 +1543,18 @@ const STOP_ICON: Record<StopKind, string[]> = {
 const CHECK = ['..wwwww..', '.wgggggw.', 'wgggggwgw', 'wggggwggw', 'wgwgwgggw', 'wggwggggw', 'wgggggggw', '.wgggggw.', '..wwwww..'];
 const CHECK_COL = { w: '#ffffff', g: '#26a37a' };
 
+let heart: HTMLCanvasElement | null = null;
 function drawHeart(g: CanvasRenderingContext2D, x: number, y: number) {
-  g.fillStyle = '#ff5f7e';
-  const rows = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
-  rows.forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') g.fillRect(x - 3 + i, y - 3 + j, 1, 1); }));
-  g.fillStyle = '#ffd0da';
-  g.fillRect(x - 2, y - 2, 1, 1);
+  if (!heart) {
+    heart = document.createElement('canvas');
+    heart.width = 7; heart.height = 6;
+    const h = heart.getContext('2d')!;
+    h.fillStyle = '#ff5f7e';
+    ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'].forEach((r, j) => [...r].forEach((c, i) => { if (c === '#') h.fillRect(i, j, 1, 1); }));
+    h.fillStyle = '#ffd0da';
+    h.fillRect(1, 1, 1, 1);
+  }
+  g.drawImage(heart, x - 3, y - 3);
 }
 
 export { stopName, STOP_FOR };
