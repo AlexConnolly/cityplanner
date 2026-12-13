@@ -1157,23 +1157,31 @@ export class Game {
       else if (p.state === 'stuck') lost.set(p.office, (lost.get(p.office) ?? 0) + 1);
     }
     const dpr = this.r.dpr;
-    sc.font = `900 ${Math.round(12 * dpr)}px Nunito`;
-    sc.textBaseline = 'middle';
+    // offices close together on screen share one chip per kind, so a dense downtown stays readable
+    const chips: { x: number; y: number; n: number; kind: 'car' | 'fan' | 'lost' }[] = [];
+    const add = (x: number, y: number, n: number, kind: 'car' | 'fan' | 'lost') => {
+      const c = chips.find((o) => o.kind === kind && Math.abs(o.x - x) < 90 * dpr && Math.abs(o.y - y) < 60 * dpr);
+      if (c) c.n += n; else chips.push({ x, y, n, kind });
+    };
     for (const b of new Set([...queued.keys(), ...lost.keys()])) {
-      const [x, y0] = toPx(b.door.x, b.door.y);
-      let y = y0 - (lost.get(b) && queued.get(b) ? 64 : 43) * dpr;
-      const rows: [string, string][] = [];
+      const [x, y] = toPx(b.door.x, b.door.y);
       const fans = b.residents > 0; // only fans set out from homes
-      if (queued.get(b)) rows.push([`${queued.get(b)} ${fans ? (queued.get(b) === 1 ? 'fan ' : 'fans ') : ''}waiting to drive out`, fans ? '#8a4fd1' : '#b63b33']);
-      if (lost.get(b)) rows.push([`${lost.get(b)} ${fans ? (lost.get(b) === 1 ? 'fan has no way to the show' : 'fans have no way to the show') : 'have no way home'}`, '#24324a']);
-      for (const [t, col] of rows) {
-        const w = sc.measureText(t).width + 12 * dpr, h = 18 * dpr;
-        sc.fillStyle = col;
-        sc.beginPath(); sc.roundRect(Math.round(x - w / 2), Math.round(y), w, h, 9 * dpr); sc.fill();
-        sc.fillStyle = '#fff';
-        sc.fillText(t, Math.round(x - w / 2 + 6 * dpr), Math.round(y + h / 2 + dpr));
-        y += h + 3 * dpr;
-      }
+      if (queued.get(b)) add(x, y - 43 * dpr, queued.get(b)!, fans ? 'fan' : 'car');
+      if (lost.get(b)) add(x, y - 64 * dpr, lost.get(b)!, 'lost');
+    }
+    sc.font = `900 ${Math.round(13 * dpr)}px Nunito`;
+    sc.textBaseline = 'middle';
+    const u = Math.max(1, Math.round(1.5 * dpr)), h = 20 * dpr;
+    for (const c of chips) {
+      const icon = c.kind === 'lost' ? PIX.cross : c.kind === 'fan' ? PIX.person : PIX.car;
+      const iw = icon[0].length * u, t = `${c.n}`, w = iw + sc.measureText(t).width + 16 * dpr;
+      const x = Math.round(c.x - w / 2), y = Math.round(c.y);
+      sc.fillStyle = c.kind === 'lost' ? '#24324a' : c.kind === 'fan' ? '#8a4fd1' : '#b63b33';
+      sc.beginPath(); sc.roundRect(x, y, w, h, 10 * dpr); sc.fill();
+      sc.fillStyle = '#fff';
+      const ix = x + 6 * dpr, iy = Math.round(y + h / 2 - (icon.length * u) / 2);
+      icon.forEach((r, j) => [...r].forEach((ch, k) => { if (ch === '#') sc.fillRect(ix + k * u, iy + j * u, u, u); }));
+      sc.fillText(t, Math.round(ix + iw + 4 * dpr), Math.round(y + h / 2 + dpr));
     }
   }
 
