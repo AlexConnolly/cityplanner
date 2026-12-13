@@ -365,7 +365,7 @@ export const CH5: LevelDef[] = [
     traps: [[]],
   },
   {
-    id: 50, chapter: 7, name: 'Grand Finale',
+    id: 50, chapter: 8, name: 'Grand Finale',
     blurb: 'The whole region in one rush hour: a river city, a harbour island, a mountain town and the suburbs beyond. Bring everything.',
     map: L50,
     zones: [{ rule: 'nature', x0: 25, y0: 1, x1: 35, y1: 8 }],
